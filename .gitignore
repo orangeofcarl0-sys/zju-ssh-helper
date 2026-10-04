@@ -15,3 +15,6 @@ handoff.md
 
 # PowerShell 模块分析缓存（运行 PS 时在仓库根自动重建，非源码）
 Microsoft/
+
+# 内部运维文档（含真实 IP/账户/机器名，绝不入库；仅部署在工作站本机）
+LAB-WORKSTATION.md
