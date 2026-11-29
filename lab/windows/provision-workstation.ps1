@@ -40,9 +40,12 @@ function Get-WslIp([int]$WaitSec = 0) {
     $deadline = (Get-Date).AddSeconds($WaitSec)
     while ($true) {
         try {
-            $raw = & wsl.exe -e hostname -I 2>$null
-            $ip = ([string]$raw) -split '\s+' | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
-            if ($ip) { return $ip }
+            # wsl.exe 把命令输出和告警都写在 stderr（2>$null 会把 IP 一起丢掉），
+            # 且可能是 UTF-16/带 NUL。用 cmd /c 合并两路，PowerShell 只看到纯文本，
+            # 不会因 $ErrorActionPreference=Stop 把 ErrorRecord 抛进 catch。
+            $raw = ((& cmd.exe /c 'wsl.exe -e hostname -I 2>&1') -join ' ') -replace "`0", ''
+            $m = [regex]::Match($raw, '\b(\d{1,3}(?:\.\d{1,3}){3})\b')
+            if ($m.Success) { return $m.Groups[1].Value }
         } catch { }
         if ((Get-Date) -ge $deadline) { return $null }
         Start-Sleep -Seconds 5
