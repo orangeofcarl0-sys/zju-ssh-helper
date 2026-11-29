@@ -103,7 +103,7 @@ New-Item -ItemType Directory -Force -Path $dst | Out-Null
 Copy-Item .\lab_mcp.py "$dst\lab_mcp.py"
 ```
 
-> 也可以放在仓库里（例如 `F:\<WORKSPACE>\lab-orchestrator\lab-mcp\lab_mcp.py`），
+> 也可以放在仓库里（例如 `F:\<WORKSPACE>\zju-ssh-helper\lab\lab-mcp\lab_mcp.py`），
 > 但**不要**放在会被同步/清理的目录，否则下次更新客户端就找不到文件了。
 >
 > 校验版本：文件第 23 行附近应有 `SERVER_INFO = {"name": "lab-mcp", "version": "0.1.1"}`。
@@ -431,7 +431,7 @@ lab_usage
 |---|---|---|
 | `kind` | `python` / `matlab` / `container` / `shell` | 普通用户不能用 `shell` 跑任意命令 |
 | `argv` | 命令 + 参数数组 | **Windows 路径**，正斜杠 |
-| `cwd` | 工作目录 | 必须是你自己的目录，`/mnt/d` 会被策略拒绝 |
+| `cwd` | 工作目录 | 用 `D:\lab-data\<你的用户名>\...`；`/mnt/d/...` 是 WSL 路径，Windows 执行器打不开。别人的目录会**告警但放行**（不是拒绝） |
 | `class` | `cpu` / `gpu` / `batch` / `io` / `interactive` | 影响排队顺序 |
 | `timeout_sec` | 超时秒数 | 一定要设，超时会被 Job Object 整棵杀树 |
 | `resources` | `cpu_slots` / `mem_mb` / `gpu` | 写大队列会等到你，占不满也不会替你放大 |
@@ -498,15 +498,17 @@ Get-Content C:\ProgramData\lab\logs\clash-ssh-guard.log -Tail 5
 ### F6 作业立刻 failed
 
 ```powershell
+# 外层单引号传 JSON：PowerShell 里 \" 不是转义，\" 会把参数拆坏（F6 曾因此不可用）
 ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" <你>@192.0.2.10 `
-    "/opt/lab/bin/labd-client --call job.logs '{\"job_id\":\"<你的job_id>\",\"tail\":200}'"
+    '/opt/lab/bin/labd-client --call job.logs ''{"job_id":"<你的job_id>","tail":200}'''
 ```
 
 常见原因：`argv[0]` 路径不存在、`cwd` 不存在、`cwd` 不在允许范围、超时太短。
 
 ### F7 策略拒绝 `cwd`
 
-`cwd` 必须落在你自己的目录（`D:\lab-data\<你的用户名>`）。`/mnt/d` 形式、别人的目录、`D:\` 根目录都会被拒绝。
+`cwd` 必须是 Windows 能打开的路径（`D:\lab-data\<你的用户名>\...`）。`/mnt/d/...` 是 WSL 视角的路径，
+Windows 执行器会报 "directory name is invalid"；别人的目录只会在结果里带一条告警，不会被拒绝。
 
 ---
 
@@ -529,16 +531,20 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" <你>@192.0.2.10 `
 
 开户与发放：
 
-1. 建 WSL 账户：`bash deploy/lab-users.sh --add <用户名>`（加入 `labusers` 组）
-2. 装公钥：见 §3.3，核对指纹后再写
+1. 建 WSL 账户并把**主组设为 `labusers`**（这个组不存在时先 `sudo groupadd labusers`，或重跑 `install-wsl.sh --ensure-group`）：
+   ```bash
+   sudo useradd -m -s /bin/bash -g labusers <用户名>
+   sudo install -d -m 0700 -o <用户名> -g <用户名> /home/<用户名>/.ssh
+   ```
+2. 装公钥：见 §3.3，核对指纹后再写（写入 `/home/<用户名>/.ssh/authorized_keys`，`chown <用户名>:` + `chmod 600`）
 3. 告知三件事：**用户名**、**主机 `192.0.2.10:2222`**、**主机指纹前 8 位**
 4. 让对方先跑 §5 两步，通过了再发 MCP 配置模板
 
 回收：
 
 1. 从 `authorized_keys` 删掉对应行（编辑前先备份）
-2. `usermod -L <用户名>` 锁定账户
-3. 如果对方有在跑的作业：`labd-client --call job.cancel '{"job_id":"..."}'`
+2. `sudo usermod -L <用户名>` 锁定账户
+3. 如果对方有在跑的作业：`/opt/lab/bin/labd-client --call job.cancel '{"job_id":"..."}'`
 4. 记录到审计日志（谁、何时、为什么）
 
 ---

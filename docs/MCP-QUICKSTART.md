@@ -40,9 +40,9 @@ ssh-keygen -lf "$env:USERPROFILE\.ssh\lab_ed25519.pub"
 把 **`.pub` 文件**发给管理员，并通过另一个渠道（当面/语音）念
 `SHA256:` 后前 8 位。管理员核对后登记到你的账户。
 
-> 如果 key 有 passphrase：MCP 以 `BatchMode=yes` 运行，不会弹口令。
-> 先 `ssh-add` 解锁（Windows 需要 ssh-agent 服务）；否则用无口令专用 key +
-> 严格文件权限。详见完整指南 §4.5。
+> **口令必须留空**：MCP 固定用 `-i <key> -o BatchMode=yes -o IdentitiesOnly=yes`，
+> 不弹口令、也不读 ssh-agent（Windows 的 ssh-agent 帮不上）。
+> 带 passphrase 的 key 在 MCP 里会稳定认证失败——用无口令专用 key + 严格文件权限。
 
 ## 3. 先测裸 SSH（MCP 之前）
 
@@ -145,7 +145,7 @@ Codex 桌面版也可以图形化添加：`Ctrl+,` → 搜 `MCP` → **MCP 服�
 | `Permission denied (publickey)` | 用户/ key 路径/ 公钥未登记 | 核对 `LAB_USER`、`LAB_KEY`；重跑 §3 |
 | `Connection closed by remote host` | 服务端 sshd/WSL 异常 | 找管理员；换 key 没用 |
 | 客户端看不到 `lab` 工具 | 配置语法/路径/没重启 | 跑 §5 的本地 stdio 测试 |
-| `策略拒绝：cwd...` | 用了 `/mnt/d` 或别人的目录 | 改 `D:\lab-data\<你>\...` |
+| `策略拒绝：cwd...` | 不在允许的根目录，或用了 Linux 路径 | 改 `D:\lab-data\<你>\...`（别人的目录只告警，不拒绝） |
 | 作业立刻 failed | 脚本路径/环境/权限 | `lab_job logs` 看最后 200 行 |
 
 ## 8. 三条红线

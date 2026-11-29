@@ -5,6 +5,15 @@
 > 相关文档：`LAB-ORCHESTRATION-PLAN.md`（总体设计）、`docs/P1-STATUS.md`（当前状态）、
 > `LAB-WORKSTATION.md`（运维手册）。
 
+> **实现状态（2026-11-30 核对）**
+>
+> - ✅ 已实现：私钥不经过 MCP（配置只放 `LAB_KEY` 路径）；SSH key 认证；labd 用 `SO_PEERCRED` 认 uid。
+> - ⚠️ 与本文不一致：MCP **只有 4 个工具**（`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage`），
+>   **没有** `lab_key` / `lab_recover` / `lab_admin`；labd 的 `recover.action` 是返回 `"P2 实现"` 的占位。
+> - ⏳ 未实现（P2）：公钥登记流程、一次性 code、SSH CA 短时证书、`labadmin` 破窗自动化。
+>
+> 阅读时把 §3–§5 当作**目标设计**，不要当成现有能力；验收清单里涉及上述工具的条目当前不可执行。
+
 ---
 
 ## 0. 一页结论

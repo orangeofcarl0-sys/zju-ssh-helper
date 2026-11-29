@@ -42,7 +42,7 @@ SSH 端口        : 2222          （这是 WSL 的 sshd，不是 22）
 远端 labd 客户端 : /opt/lab/bin/labd-client
 主机 ed25519 指纹: SHA256:<HOST_FINGERPRINT>
 我的 Linux 用户名: <管理员填，例如 <LAB_USER>>
-lab_mcp.py 路径  : <管理员填，例如 F:/<WORKSPACE>/lab-orchestrator/lab-mcp/lab_mcp.py>
+lab_mcp.py 路径  : <管理员填，例如 F:/<WORKSPACE>/zju-ssh-helper/lab/lab-mcp/lab_mcp.py>
 我用的客户端     : <Codex / ZCode / Claude Code 三选一>
 
 ════ 阶段 1：体检（只读，不通过就停）════
@@ -91,7 +91,7 @@ lab_mcp.py 路径  : <管理员填，例如 F:/<WORKSPACE>/lab-orchestrator/lab-
 读取 lab_mcp.py，找到 SERVER_INFO 那一行。
   - version 必须 >= 0.1.1。低于它的话，Windows 下会出现 tools/list 超时（GBK 编码问题），
     停下来告诉我换新版，不要继续。
-  - 同时确认文件能被 py -3 执行：py -3 <lab_mcp.py 路径> --help 或直接运行后 Ctrl+C。
+  - 同时确认文件能被 py -3 执行：把手册 §7 的 initialize 请求粘进 stdin，能返回 JSON 即算通过（lab_mcp.py 没有 --help，直接运行会等 stdin）。
 
 ════ 阶段 6：本地 stdio 自测（不依赖任何客户端）════
 在 PowerShell 里设置当前会话的环境变量：

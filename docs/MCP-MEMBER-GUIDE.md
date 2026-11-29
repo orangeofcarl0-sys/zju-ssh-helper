@@ -75,7 +75,7 @@
 |---|---|
 | “MCP 是远程桌面/远程 IDE” | 不是。它只提交作业、查状态，不提供图形界面。 |
 | “MCP 会把我的项目自动同步过去” | 不会。作业只能读工作站上已有的 `D:\lab-data`；本机独有文件它看不到。 |
-| “MCP 能帮我 sudo/装软件/改系统” | 不能。普通成员没有 sudo；`lab_recover` 仍是 P2。 |
+| “MCP 能帮我 sudo/装软件/改系统” | 不能。MCP 只走 labd 的三个作业/状态工具；`lab_recover` 仍是 P2 占位。 |
 | “把 key 发给管理员，让他帮我配更方便” | 不行。私钥离开你的机器就不再是“你的身份”。 |
 | “用 `publicuser` 大家都能跑” | 不行。共享账户无法审计到人，且不适用一人一钥。 |
 | “MCP 会监控我本机的 rm” | 当前不会。它只检查提交到 `labd` 的作业；本机 agent 动作拦截是 P2 `lab-guard`。 |
@@ -91,7 +91,7 @@
 你的机器（较不可信）                         工作站（较可信）
 ┌───────────────────────────┐              ┌────────────────────────────────┐
 │ ZCode / Claude / Codex    │              │ sshd :2222                     │
-│   └─ agent                │              │   ├─ 你的 Linux 账户（无 sudo）│
+│   └─ agent                │              │   ├─ 你的 Linux 账户（labusers）│
 │       └─ lab-mcp（本机）  │  你的 SSH key │   └─ labexec（forced command） │
 │           └─ ssh.exe ─────┼─────────────►│                                │
 │               └─ 私钥/agent│              │ labd（root，Unix socket）      │
@@ -208,7 +208,8 @@ ssh-keygen -t ed25519 -a 100 -f ~/.ssh/lab_ed25519 -C "$(whoami)@$(hostname)"
 
 - **一个设备一把 key**；换设备重新生成，不拷贝私钥。
 - 不要复用日常 `id_ed25519`；专用 key 才能单独吊销。
-- 建议设置 passphrase；但要注意 §4.5 的 `BatchMode` 限制。
+- **passphrase 必须留空**：MCP 固定用 `-i <key> -o BatchMode=yes -o IdentitiesOnly=yes`，
+  既不问口令也不读 ssh-agent（见 §4.5）。设了口令的 key 在 MCP 里会稳定失败。
 - 私钥必须在你的用户目录；不要放 `D:\lab-data\Public`、共享盘、网盘同步目录。
 - `authorized_keys` 里登记的是 `.pub`，公钥不是秘密；私钥才是。
 
@@ -296,7 +297,7 @@ C:\Users\<你>\AppData\Local\lab-mcp\lab_mcp.py
 也可以 clone 私库到本机，使用其中的：
 
 ```text
-C:\Users\<你>\tools\lab-orchestrator\lab-mcp\lab_mcp.py
+C:\Users\<你>\tools\zju-ssh-helper\lab\lab-mcp\lab_mcp.py
 ```
 
 **不要**：
@@ -322,28 +323,14 @@ C:\Users\<你>\tools\lab-orchestrator\lab-mcp\lab_mcp.py
 | `LAB_KEY` | 是 | `C:\Users\<LAB_USER>\.ssh\lab_ed25519` | **私钥路径**，不是私钥内容；必须是绝对路径 |
 | `LAB_REMOTE_CLIENT` | 否 | `/opt/lab/bin/labd-client` | 默认值即可 |
 | `LAB_SSH` | 否 | `C:\Windows\System32\OpenSSH\ssh.exe` | 一般不用；Git Bash 环境才需要 |
-| `LAB_SSH_AGENT` | 否 | `\\.\pipe\openssh-ssh-agent` | 预留；当前 P1 代码仍用 `-i` |
+| `LAB_SSH_AGENT` | 否 | `\\.\pipe\openssh-ssh-agent` | **未实现**：代码不读此变量，始终 `-i` |
 
-> **`BatchMode=yes` 的重要限制**：MCP 调用 `ssh` 时不会弹口令输入。
-> 如果你的 key 有 passphrase，必须提前用 ssh-agent 解锁；否则认证会失败。
+> **`BatchMode=yes` + `IdentitiesOnly=yes` 的含义**：`lab_mcp.py` 每次都传
+> `-i <LAB_KEY>`，并且**不读 ssh-agent**。所以：
+> - 无口令 key：直接可用。
+> - 有口令 key：MCP 无法解锁，一定认证失败——ssh-agent 也帮不上（不在调用链里）。
 >
-> Windows：
-> ```powershell
-> Get-Service ssh-agent
-> # 如未运行，需要管理员执行一次：
-> # Set-Service ssh-agent -StartupType Automatic
-> # Start-Service ssh-agent
-> ssh-add "$env:USERPROFILE\.ssh\lab_ed25519"
-> ssh-add -l
-> ```
-> Linux/macOS：
-> ```bash
-> eval "$(ssh-agent -s)"
-> ssh-add ~/.ssh/lab_ed25519
-> ssh-add -l
-> ```
->
-> 如果无法启用 agent：使用**无 passphrase 的专用 key**，靠文件 ACL 保护，
+> 结论：**用无口令专用 key**，靠文件 ACL（仅当前用户可读）保护，
 > 并接受“文件被复制即可用”的风险；丢失后立即让管理员吊销。不要把私钥放共享盘。
 
 #### ZCode
@@ -431,9 +418,9 @@ TOML 里 Windows 路径用**单引号字面量**，避免 `\` 被当转义。
    - 名称：`lab`
    - 类型：`STDIO`
    - 启动命令：`py`（不在 PATH 就填 `C:\Windows\py.exe` 或 Python 绝对路径）
-   - 参数：`-3`、`F:/<WORKSPACE>/lab-orchestrator/lab-mcp/lab_mcp.py`
+   - 参数：`-3`、`F:/<WORKSPACE>/zju-ssh-helper/lab/lab-mcp/lab_mcp.py`
    - 环境变量：`LAB_HOST`、`LAB_PORT`、`LAB_USER`、`LAB_KEY`、`LAB_REMOTE_CLIENT`
-   - 工作目录：`F:/<WORKSPACE>/lab-orchestrator`
+   - 工作目录：`F:/<WORKSPACE>/zju-ssh-helper/lab`
 4. **保存**，确认列表里 `lab` 开关为开；
 5. 新建对话，问“列出可用 MCP 工具”，应看到 `mcp__lab__lab_workstation`、
    `mcp__lab__lab_plan`、`mcp__lab__lab_job`、`mcp__lab__lab_usage`。
@@ -1250,8 +1237,8 @@ ZCode/Claude Code/Codex 里直接：
 出了事无法区分是谁。正确做法是只发 `.pub`。
 
 **Q2：key 有 passphrase，MCP 提示认证失败？**  
-MCP 以 `BatchMode=yes` 运行，不会弹口令。先用 `ssh-add` 把 key 加入 agent
-（Windows 需要 ssh-agent 服务），或使用无 passphrase 的专用 key + 严格文件权限。
+这是必然的：MCP 固定 `-i` + `BatchMode=yes` + `IdentitiesOnly=yes`，既不会弹口令，
+也不读 ssh-agent。重新生成一把**无口令**专用 key 并让管理员换掉旧公钥即可。
 参见 §4.5。
 
 **Q3：为什么建议先手动 `ssh` 一次？**  
@@ -1373,7 +1360,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" <user>@192.0.2.10 "/opt/lab/b
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 '@ | py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py"
 
-# 加 agent（有 passphrase 时）
+# 仅用于手动 ssh：MCP 不读 agent，带口令的 key 在 MCP 里仍会失败
 ssh-add "$env:USERPROFILE\.ssh\lab_ed25519"
 ssh-add -l
 

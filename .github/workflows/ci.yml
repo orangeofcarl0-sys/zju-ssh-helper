@@ -17,3 +17,28 @@ jobs:
         shell: powershell
         working-directory: client
         run: .\release\release-gate.ps1
+
+  labd-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: labd 单元测试（恢复/保留/策略）
+        working-directory: lab
+        run: python -m unittest discover -s tests -v
+      - name: 安装脚本语法与配置渲染
+        run: |
+          bash -n lab/deploy/install-wsl.sh
+          bash lab/deploy/install-wsl.sh --dry-run --admin-user nobody \
+            --lab-root /tmp/lab | sed -n '/^{/,/^}/p' > /tmp/labd.json
+          python -c "import json;d=json.load(open('/tmp/labd.json'));assert d['python']['base'].startswith('D:'),d"
+
+  doc-lint:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 文档与代码一致性
+        shell: powershell
+        run: .\tools\doc-lint.ps1

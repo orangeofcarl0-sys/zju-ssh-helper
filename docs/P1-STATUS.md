@@ -17,10 +17,47 @@
 | 取消 | 长作业 heartbeat 返回 cancel → 整棵进程树终止 → `canceled exit=1` |
 | MATLAB | 在 `labrunner` 下挂起（许可证绑定 `a`）；`labctl run matlab` 自动转发到旧 `LAB-JobWorker`（`a`），实测 `matlab-ok` |
 | 连续作业/自愈 | 任务指向 `lab-exec-launcher.ps1`；连续两个 Python 作业（111/222）均 `done`，任务保持 `Running` |
-| SSH 传输 | Windows `ssh -N -L 17869:/run/labd-exec/exec.sock` → WSL Unix socket → labd |
-| MCP MVP | `initialize` / `tools/list` / `lab_workstation` / `lab_job list` / `lab_plan` |
+| SSH 传输 | Windows `ssh -N -L <动态空闲端口>:/run/labd-exec/exec.sock` → WSL Unix socket → labd（端口每次连接现选，不是固定的 17867/17869） |
+| MCP MVP | `initialize` / `tools/list` / 四个工具（`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage`） |
 | 兜底管理员 | `labadmin` 已设随机密码（DPAPI 封存）、`需要密码 Yes`、登录界面隐藏 |
 | 权限 | `labexec` 系统账户 + 强制命令；`labrunner` 非管理员 + SeBatchLogonRight |
+
+## 2026-11-30 加固（已部署到 <WORKSTATION> 并实测）
+
+| 项 | 变化 | 验证状态 |
+|---|---|---|
+| 客户端密码 | 不再写 `%TEMP%\*.cmd` / `logs\kernel-cmd.txt`；runner 从 DPAPI 解出后只注入子进程环境 | ✅ 含 `&`/空格/`%` 的密码全链实测 |
+| 参数引号 | 新增 `ConvertTo-CmdArg`（CommandLineToArgvW 规则），落盘与子进程参数统一转义 | ✅ 冒烟 6 条断言 |
+| SOCKS 自动拉起 | `sshpipe.cs` 指向 `zju-ssh.ps1`（原来指向不存在的 `campus-ssh.ps1`），等待 60s→300s | ✅ 静态回归 |
+| 就绪判定 | 要求日志在本次启动之后更新（`runStartedAt`）；人工认证硬上限 300s | ✅ 静态回归 |
+| 单实例 | `Local\ZJU-SSH-UP` 互斥；GUI 停止按钮在 up 期间可用 | ✅ 静态回归 |
+| GUI 密码框 | `TextBox` → `PasswordBox`（独立 `InpPwd`）；`-CheckXaml` 自测 | ✅ 冒烟（XAML 解析 + 控件名） |
+| labd 重启 | 启动对账 admitted→queued、running→lost；executor 上报后认领回 running | ✅ 演练：`lost`(+2s) → `done`(+62s)，日志含 survived |
+| executor 重连 | 重连即会话重置 + **会话号**（旧长轮询不能偷作业） | ✅ 单测 + 实测：重启窗口内提交仍 pid/日志正常 |
+| 输出 | 256 KB 分块；连接断开时**延迟补发**；>32 MB 头尾截断 | ✅ 5 MB：5,488,890 字节，末行 699999 |
+| 保留策略 | jobs 30 天 / events 14 天 / 最近 200 条；`lost` 不删 | ✅ `test_retention.py` |
+| 边界 | 移除未校验的 `container` kind；执行器脚本对 `labrunner` 只读 | ✅ 单测 + 安装器审查 |
+| 可移植 | install-wsl 参数化；`lab-exec.json`；`provision-workstation.ps1`；`known_hosts` 失败即中止 | ✅ `--dry-run`/`-Plan` + 实装 |
+| 沙箱 | 拆成 `labd.service.d/90-hardening.conf`，`--harden/--no-harden` | ✅ 9.6 → **5.8 MEDIUM**，服务正常 |
+| 任务自愈 | `LAB-Executor` 加 5 分钟重复触发器；`-Start` 校验 Running；停任务等进程真退出 | ✅ 安装器实跑 |
+| secedit | 按名字或 `*SID` 幂等判断；追加时补 `*` 前缀 | ✅ 已授权时短路成功 |
+| 文档 | `tools/doc-lint.ps1` 接入 CI；修过期路径与 passphrase/cwd/sudo/scan 口径 | ✅ doc-lint 0 失败 |
+
+**已知问题（已显著缓解，根因仍待捕获）**：执行器进程偶发以 **code 2** 自行结束
+（launcher 日志 `executor exited ... code=2`，无 TRAP/CATCH）。已做四层处理：
+
+1. **不再拖死 launcher**：执行器改为 launcher 的**子进程**，launcher 被杀时执行器继续服务；
+2. **不会起第二个**：执行器持有 `logs\executor.lock` 排他锁，新 launcher 检测到孤儿只监督不重启；
+3. **作业不白丢**：交付后未上报 `started`（`pid IS NULL`）的作业在重连/心跳超时时**重排**（`retries<2`）；
+   已上报过 `started` 的作业随会话结束标记 `lost`（不再永久 `running`）；
+4. **下次死亡可定位**：进程终止审计已开（`进程终止/成功` → 4689），执行器注册了
+   `PowerShell.Exiting` 探针——死亡时若 crash log 出现 `ENGINE EXITING` 即引擎自行退出，
+   否则为外部终止；launcher 每 10 秒记录子进程存活与退出码。
+
+最近一次观察窗口（04:13–04:18，5 分钟）执行器稳定；此前间隔为 53s / 70s / 260s。
+NTFS 140（E: USB 盘硬件错误）已排除，与 lab 无关。
+
+**尚未验证**：二次认证全流程（需在校外 + 真实短信，留清单）；第二台机器安装。
 
 ## 实测踩到的坑（已在代码/脚本中修复）
 

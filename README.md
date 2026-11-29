@@ -120,7 +120,18 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
 ```powershell
 cd client
 .\release\release-gate.ps1 -SkipSmoke   # 发布前必跑，全绿才发
-.\smoke-test.ps1                        # 冒烟
+.\smoke-test.ps1                        # 冒烟（含引号/就绪/密码不落盘回归）
+```
+
+lab 侧与文档：
+
+```bash
+cd lab && python -m unittest discover -s tests -v   # 恢复/保留/策略
+bash lab/deploy/install-wsl.sh --dry-run --admin-user <你>   # 安装前先看配置
+```
+
+```powershell
+.\tools\doc-lint.ps1   # 文档路径/版本/MCP JSON 与代码是否一致
 ```
 
 ---
@@ -130,6 +141,7 @@ cd client
 - **PowerShell 脚本一律 UTF-8 with BOM**（PS 5.1 会把无 BOM 的 UTF-8 当 ANSI，中文变乱码并破坏引号解析）。
 - 不提交私钥、密码、真实凭据；`lab/deploy/keys/` 只放公钥与说明。
 - 每次改动后跑一次 `client/release/release-gate.ps1`（至少 `-SkipSmoke`）。
+- 改文档后跑 `tools/doc-lint.ps1`（CI 也会跑）：过期路径、版本字面量、MCP JSON 都会拦。
 - 文档里的命令必须**实机验证过**才写进去；没验证的标注「未验证」。
 
 ---

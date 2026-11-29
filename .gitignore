@@ -31,6 +31,7 @@ __pycache__/
 node_modules/
 .vscode/
 .idea/
+.zcode/
 
 # 注：本仓库自 2026-11 起为**私有** monorepo，docs/ 下的运维文档
 # （真实 IP / 账户 / 机器名）随仓库入库，不再单独忽略。

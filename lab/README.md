@@ -1,7 +1,10 @@
-﻿# lab-orchestrator
+﻿# lab/ — 工作站编排层
+
+> 本目录是 `zju-ssh-helper` monorepo 的子树。下面所有命令都假设 **`cd lab`**，
+> 否则 `bin/labd`、`deploy/install-wsl.sh` 这类相对路径会找不到。
 
 课题组工作站的轻量编排层。设计文档见
-`F:\<WORKSPACE>\zju-ssh-helper\LAB-ORCHESTRATION-PLAN.md`（内部文档，不入公开库）。
+[`../docs/ops/LAB-ORCHESTRATION-PLAN.md`](../docs/ops/LAB-ORCHESTRATION-PLAN.md)（内部文档，不入公开库）。
 
 定位：
 
@@ -10,8 +13,8 @@
 - `lab-exec`（Windows，非管理员 `labrunner`）通过 SSH 主动向 `labd` 拉取作业，用 Job Object 执行。
 - `lab-mcp`（用户本机）负责本地资源探测、放置决策和 MCP 工具面。
 
-当前阶段：**P1 MVP 已跑通**（队列/执行器/MCP），安装与生产切换进行中。
-详细状态与实测结论见 [`../docs/P1-STATUS.md`](../docs/P1-STATUS.md)。
+当前阶段：**P1 已上线（2026-11-14）**，2026-11 加固：重启对账、输出分块、保留策略、
+执行器代码只读、安装器参数化。详细状态与实测结论见 [`../docs/P1-STATUS.md`](../docs/P1-STATUS.md)。
 
 身份、密钥与兜底管理员的正式协定见
 [`../docs/MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](../docs/MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)
@@ -43,8 +46,9 @@ ZCode/Claude/Codex/DeepSeek       Windows
 
 关键点：
 
-- Windows 执行器用 `ssh -N -L 17869:/run/labd-exec/exec.sock` 建 **SSH streamlocal**
-  隧道，本地 `TcpClient` 连 17869，再进 labd 的 Unix socket。
+- Windows 执行器用 `ssh -N -L <每次连接新选的空闲端口>:/run/labd-exec/exec.sock` 建 **SSH streamlocal**
+  隧道，本地 `TcpClient` 连该端口，再进 labd 的 Unix socket。
+  - **端口不是固定的**：`LocalPort = 0` 时由 `Get-FreePort` 现选（历史上出现过 17867/17869 两种说法，都不是运行值）。
   - **不走 stdin/stdout**：Windows OpenSSH 9.5p2 不会实时转发重定向 stdin。
   - **不让 labd-exec-tcp 监听 127.0.0.1 TCP**：WSL 的 `wslrelay.exe` 会把它暴露到
     Windows 并占用本地端口，既冲突又绕过 SSH 认证；Unix socket 只对 SSH 隧道可见。
@@ -99,7 +103,7 @@ MCP 注册（ZCode `~/.zcode/cli/config.json`）：
     "servers": {
       "lab": {
         "command": "py",
-        "args": ["-3", "F:\\<WORKSPACE>\\lab-orchestrator\\lab-mcp\\lab_mcp.py"],
+        "args": ["-3", "F:\\<WORKSPACE>\\zju-ssh-helper\\lab\\lab-mcp\\lab_mcp.py"],
         "env": {
           "LAB_HOST": "192.0.2.10",
           "LAB_PORT": "2222",
