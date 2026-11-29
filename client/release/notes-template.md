@@ -1,8 +1,9 @@
-## zju-ssh（组内试用 prerelease）
+## zju-ssh vX.Y.Z（组内发布）
 
-> Pre-release：供组员试用与验证，通过后维护者转正为 Latest。完整说明见 [README](https://github.com/orangeofcarl0-sys/zju-ssh#readme)。
+> 本版本随 `zju-ssh-helper` 单仓库 / 组内 zip 分发；公开镜像 `zju-ssh` 已归档，
+> 不再更新 Releases。完整说明见本目录 `README.md`。
 
-### 下载
+### 文件
 
 - `zju-ssh-vX.Y.Z-windows.zip` —— Windows：GUI + CLI + 工作站连接日志 monitor
 - `zju-ssh-vX.Y.Z-macos.zip` —— macOS / Linux：CLI（zju-ssh.sh）
@@ -17,4 +18,4 @@
 
 ### 反馈
 
-开 issue 并附：网络环境（校内/校外）、GUI「自检」一键复制的诊断输出、时间点。
+把网络环境（校内/校外）、GUI「自检」一键复制的诊断输出、时间点发给管理员。

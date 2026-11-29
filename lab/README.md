@@ -11,7 +11,7 @@
 - `/mnt/d/lab-data` 是唯一主工作区；软性管理，不迁移、不做硬隔离。
 - `labd`（WSL，root）负责队列、策略、事件、审计、清道夫。
 - `lab-exec`（Windows，非管理员 `labrunner`）通过 SSH 主动向 `labd` 拉取作业，用 Job Object 执行。
-- `lab-mcp`（用户本机）负责本地资源探测、放置决策和 MCP 工具面。
+- `lab-mcp`（用户本机，仓库根 [`../lab-mcp/`](../lab-mcp/)）负责本地资源探测、放置决策和 MCP 工具面。
 
 当前阶段：**P1 已上线（2026-11-14）**，2026-11 加固：重启对账、输出分块、保留策略、
 执行器代码只读、安装器参数化。详细状态与实测结论见 [`../docs/P1-STATUS.md`](../docs/P1-STATUS.md)。
@@ -95,30 +95,9 @@ Start-ScheduledTask -TaskName LAB-Executor
 属主/ACL（OpenSSH 拒绝非属主可读）、`StopOnIdleEnd=false`。如果漏掉
 `grant-batch-logon.ps1`，任务会显示 Ready 但永远不会执行。
 
-MCP 注册（ZCode `~/.zcode/cli/config.json`）：
-
-```json
-{
-  "mcp": {
-    "servers": {
-      "lab": {
-        "command": "py",
-        "args": ["-3", "F:\\<WORKSPACE>\\zju-ssh-helper\\lab\\lab-mcp\\lab_mcp.py"],
-        "env": {
-          "LAB_HOST": "192.0.2.10",
-          "LAB_PORT": "2222",
-          "LAB_USER": "<LAB_USER>",
-          "LAB_KEY": "C:\\Users\\<LAB_USER>\\.ssh\\lab_ed25519",
-          "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client"
-        }
-      }
-    }
-  }
-}
-```
-
-Claude Code 用 `.mcp.json` 的 `mcpServers.lab`，Codex 用 `config.toml` 的
-`[mcp_servers.lab]`；命令/参数同上。
+MCP 注册不再在本文手写：连接参数集中在私有 `group/config.local.json`，
+由安装器生成客户端配置。见 [`../lab-mcp/README.md`](../lab-mcp/README.md) 和
+[`../group.example/README.md`](../group.example/README.md)。
 
 ## P0 用法
 

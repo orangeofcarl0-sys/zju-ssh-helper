@@ -25,19 +25,20 @@
 - **macOS/Linux CLI**：与 Windows 同源的完整命令行（含开机自启）
 - 零依赖：Windows 使用系统自带 OpenSSH、csc、WPF；下载 zju-connect 后即用（TUN 模式首次连接会自动补装 `wintun.dll` 驱动）
 
-## 下载安装（Releases 分发）
+## 获取方式（单仓库 / 组内 zip）
 
-普通用户不需要 clone 仓库——到 [Releases](https://github.com/orangeofcarl0-sys/zju-ssh/releases) 页下载对应平台的 zip 即可：
+本客户端随 `zju-ssh-helper` 单仓库分发。旧的公开镜像 `orangeofcarl0-sys/zju-ssh` 已归档：
+历史 Release 仍可下载，但后续版本只走仓库或管理员发的 zip，不再更新公开 Releases。
 
 | 文件 | 平台 | 内容 |
 |---|---|---|
 | `zju-ssh-vX.Y.Z-windows.zip` | Windows | GUI + CLI + 连接日志 monitor |
 | `zju-ssh-vX.Y.Z-macos.zip` | macOS / Linux | CLI（zju-ssh.sh） |
 
-下载后建议校验完整性（哈希见 release 资产 `SHA256SUMS.txt`）：
+拿到 zip 后建议校验完整性（哈希见同目录 `SHA256SUMS.txt`）：
 
 ```powershell
-# Windows（把 <版本> 换成实际 tag，如 1.5.1）
+# Windows（把 <版本> 换成实际版本，如 1.5.1）
 certutil -hashfile zju-ssh-v<版本>-windows.zip SHA256
 ```
 ```bash
@@ -45,7 +46,7 @@ certutil -hashfile zju-ssh-v<版本>-windows.zip SHA256
 shasum -a 256 zju-ssh-v<版本>-macos.zip
 ```
 
-标有 *Pre-release* 的版本供组内试用，验证通过后由维护者转正（Latest）。
+组内验证通过后再对外使用；维护者打 `zju-ssh` 的历史 Release 不再转正/更新。
 
 ## 快速开始（Windows）
 
@@ -53,7 +54,7 @@ shasum -a 256 zju-ssh-v<版本>-macos.zip
 
 工作站管理员已为你开通账户并告知账户名；你与工作站都能访问互联网。
 
-1. 解压本仓库到任意目录（建议避开含中文的路径）；
+1. 解压发布包（或使用仓库的 `client/` 目录）到任意目录（建议避开含中文的路径）；
 2. 双击 **`Start-GUI.bat`**，填写：
    - 工作站上的 SSH 账户名（管理员告知）
    - 工作站地址（如 192.0.2.10，管理员告知；本工具无默认地址，必须逐字填写）

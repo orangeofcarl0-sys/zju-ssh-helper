@@ -9,7 +9,9 @@
 | 1 | [`MCP-QUICKSTART.md`](MCP-QUICKSTART.md) | 3 分钟 | 先看一眼整体要做什么 |
 | 2 | [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) | 30 分钟 | **照着做**，逐步 + 截图 + 每步期望输出 |
 | 3 | [`ONBOARDING-PROMPT.md`](ONBOARDING-PROMPT.md) | 1 分钟 | 懒人路线：把 prompt 粘给 agent，它替你跑 |
-| 4 | [`P1-STATUS.md`](P1-STATUS.md) §踩坑 | 排错时 | 已踩过的坑和对应处理 |
+| 4 | [`../lab-mcp/README.md`](../lab-mcp/README.md) | 2 分钟 | MCP 工具本体与安装器（纯 env，无隐私） |
+| 5 | [`../group.example/README.md`](../group.example/README.md) | 2 分钟 | 私有 `group/` 配置怎么创建/领取 |
+| 6 | [`P1-STATUS.md`](P1-STATUS.md) §踩坑 | 排错时 | 已踩过的坑和对应处理 |
 
 ## 我是组员，日常使用
 
@@ -27,6 +29,8 @@
 | 开户 / 发钥匙 / 回收 | [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) §12 |
 | 身份与密钥的完整协定（含破窗、轮换、兜底管理员） | [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md) |
 | 工作站侧安装与运维 | [`../lab/README.md`](../lab/README.md) |
+| 打公开工具 zip / 组内私有 zip | [`../tools/build-lab-mcp.ps1`](../tools/build-lab-mcp.ps1) / [`../tools/build-group.ps1`](../tools/build-group.ps1) |
+| public 前隐私审计 | [`../tools/public-privacy.ps1`](../tools/public-privacy.ps1) |
 | 当前阶段做到哪、还欠什么 | [`P1-STATUS.md`](P1-STATUS.md) |
 | 本机运维笔记（工作站清单/交接） | [`ops/`](ops/) |
 | 网络方案为什么这么选 | [`NETWORK-ACCESS-RESEARCH.md`](NETWORK-ACCESS-RESEARCH.md) |

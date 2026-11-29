@@ -286,19 +286,26 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" <你的Linux用户名>@192.0.
   ```
 - 裸 SSH 不通时，MCP 一定不通；先修 SSH，不要反复改 MCP 配置。
 
-### 4.4 第 4 步：放置 `lab_mcp.py`
+### 4.4 第 4 步：安装 `lab_mcp.py`
 
-推荐位置（只你可写）：
+标准方式是仓库/组内包里的安装器：
 
-```text
-C:\Users\<你>\AppData\Local\lab-mcp\lab_mcp.py
+```powershell
+cd lab-mcp
+.\install.ps1 -User <你的Linux用户名>        # Windows
+```
+```bash
+cd lab-mcp
+./install.sh --user <你的Linux用户名>         # macOS / Linux
 ```
 
-也可以 clone 私库到本机，使用其中的：
+安装器会：
 
-```text
-C:\Users\<你>\tools\zju-ssh-helper\lab\lab-mcp\lab_mcp.py
-```
+1. 读取私有 `group/config.local.json`（管理员私下给你，或 group zip 已内置）；
+2. 用 `SHA256SUMS.txt` 校验 `lab_mcp.py`；
+3. 复制到 `%LOCALAPPDATA%\lab-mcp\lab_mcp.py`（macOS/Linux 是
+   `${XDG_DATA_HOME:-~/.local/share}/lab-mcp/`）；
+4. 生成 `mcp-config.json`，直接提供宿主/端口/用户/密钥路径。
 
 **不要**：
 
@@ -308,8 +315,8 @@ C:\Users\<你>\tools\zju-ssh-helper\lab\lab-mcp\lab_mcp.py
 - 把它放在网盘自动同步目录（可能把本地路径/日志同步出去）。
 
 `lab_mcp.py` 只用 Python 标准库，不需要 `pip install`。
-更新时 `git pull` 或替换文件后**重启客户端**；发布包应带 SHA256，可用
-`Get-FileHash` 核对。
+更新时 `git pull`（或换新 zip）→ 重跑安装器 → **重启客户端**；旧文件会备份成
+`.bak-<时间戳>`。
 
 ### 4.5 第 5 步：注册到 MCP 客户端
 
@@ -418,9 +425,9 @@ TOML 里 Windows 路径用**单引号字面量**，避免 `\` 被当转义。
    - 名称：`lab`
    - 类型：`STDIO`
    - 启动命令：`py`（不在 PATH 就填 `C:\Windows\py.exe` 或 Python 绝对路径）
-   - 参数：`-3`、`F:/<WORKSPACE>/zju-ssh-helper/lab/lab-mcp/lab_mcp.py`
-   - 环境变量：`LAB_HOST`、`LAB_PORT`、`LAB_USER`、`LAB_KEY`、`LAB_REMOTE_CLIENT`
-   - 工作目录：`F:/<WORKSPACE>/zju-ssh-helper/lab`
+   - 参数：`-3`、`%LOCALAPPDATA%\lab-mcp\lab_mcp.py`（安装器生成）
+   - 环境变量：直接粘贴 `mcp-config.json` 里的 `env`（host/port/user/key/remote）
+   - 工作目录：`%LOCALAPPDATA%\lab-mcp`
 4. **保存**，确认列表里 `lab` 开关为开；
 5. 新建对话，问“列出可用 MCP 工具”，应看到 `mcp__lab__lab_workstation`、
    `mcp__lab__lab_plan`、`mcp__lab__lab_job`、`mcp__lab__lab_usage`。
@@ -1022,12 +1029,12 @@ ssh-keygen -R "[192.0.2.10]:2222"
 现象：设置里 `lab` 开关是开的，但新对话没有 `mcp__lab__*`；Codex 日志里是
 `MCP server startup failed ... timed out awaiting tools/list after 30s`。
 
-根因（v0.1.0 已修）：Windows Python 的文本 stdout 默认用本地代码页（常见 GBK）
+根因（v0.1.1 修）：Windows Python 的文本 stdout 默认用本地代码页（常见 GBK）
 写中文工具描述，Codex 按 UTF-8 解析失败，于是认为 `tools/list` 没返回。
 
 处理：
 
-1. 确认 `lab_mcp.py` 是 **0.1.1 或更新**（二进制 stdio + ASCII JSON 转义）；
+1. 确认 `lab_mcp.py` 是 **0.2.0 或更新**（连接信息只走 env，无硬编码默认值）；
 2. 重启 Codex 或新建对话；
 3. 确认 `~/.codex/config.toml` 的 `[mcp_servers.lab]` 路径/环境变量正确；
 4. 仍不通时临时设 `LAB_MCP_DEBUG=<日志路径>` 抓 JSON-RPC 帧，复现后立刻移除。
@@ -1056,8 +1063,8 @@ ssh-keygen -R "[192.0.2.10]:2222"
 
 - [ ] 如果成员要用 conda 环境：给 `labrunner` 加该环境的读/执行 ACL，
       并实测 `labctl envs` + 一个冒烟作业。
-- [ ] 发放 onboarding 包：主机/端口/用户名、指南链接、`lab_mcp.py` 的 SHA256、
-      支持联系人。
+- [ ] 发放 onboarding 包：仓库/`group-<ver>.zip`、私下发的 `config.local.json`、
+      主机/端口/用户名、指南链接、`lab_mcp.py` 的 SHA256、支持联系人。
 - [ ] 记录：用户、label、指纹、日期、管理员、工单号。
       目标统一入口是 `lab-keyctl audit`；当前 P1 先手工记录。
 
@@ -1100,15 +1107,15 @@ ssh-keygen -R "[192.0.2.10]:2222"
 
 | 方式 | 适用 | 注意 |
 |---|---|---|
-| 私有 git 仓库只读权限 | 长期成员 | clone 到本机；不要从共享盘运行 |
-| 管理员打包 zip + SHA256 | 临时/外部成员 | 解压到只可写目录；核对哈希 |
+| 仓库（当前 private，未来 public） | 长期成员 | clone；私下拿 `config.local.json` 放进 `group/`；不要从共享盘运行 |
+| 组内 zip（`group-<ver>.zip`） | 临时/外部成员 | 解压即含 `lab-mcp/` 与 `group/config.local.json`；核对哈希 |
 | 共享目录 | **不推荐** | 可被他人替换；等于供应链攻击面 |
 
 ### 11.2 版本
 
-- `lab_mcp.py` 的 `SERVER_INFO.version` 当前 `0.1.1`；
+- `lab_mcp.py` 的 `SERVER_INFO.version` 当前 `0.2.0`；
 - 工具 schema 变更时升 minor，并在群里公告；
-- 更新方式：`git pull`/替换文件 → 重启客户端；
+- 更新方式：`git pull`/换新 zip → 重跑 `lab-mcp/install.ps1` → 重启客户端；
 - 不回滚到来源不明的旧包。
 
 ### 11.3 支持分层

@@ -18,7 +18,7 @@
 | MATLAB | 在 `labrunner` 下挂起（许可证绑定 `a`）；`labctl run matlab` 自动转发到旧 `LAB-JobWorker`（`a`），实测 `matlab-ok` |
 | 连续作业/自愈 | 任务指向 `lab-exec-launcher.ps1`；连续两个 Python 作业（111/222）均 `done`，任务保持 `Running` |
 | SSH 传输 | Windows `ssh -N -L <动态空闲端口>:/run/labd-exec/exec.sock` → WSL Unix socket → labd（端口每次连接现选，不是固定的 17867/17869） |
-| MCP MVP | `initialize` / `tools/list` / 四个工具（`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage`） |
+| MCP MVP | `lab-mcp/`（0.2.0，纯 env）；`initialize` / `tools/list` / 四个工具（`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage`） |
 | 兜底管理员 | `labadmin` 已设随机密码（DPAPI 封存）、`需要密码 Yes`、登录界面隐藏 |
 | 权限 | `labexec` 系统账户 + 强制命令；`labrunner` 非管理员 + SeBatchLogonRight |
 
@@ -42,6 +42,16 @@
 | 任务自愈 | `LAB-Executor` 加 5 分钟重复触发器；`-Start` 校验 Running；停任务等进程真退出 | ✅ 安装器实跑 |
 | secedit | 按名字或 `*SID` 幂等判断；追加时补 `*` 前缀 | ✅ 已授权时短路成功 |
 | 文档 | `tools/doc-lint.ps1` 接入 CI；修过期路径与 passphrase/cwd/sudo/scan 口径 | ✅ doc-lint 0 失败 |
+
+## 2026-11-30 单仓库与公开计划
+
+- `lab-mcp/` 顶层化（与 `client/` 平级），版本 **0.2.0**：`LAB_HOST`/`LAB_USER`/`LAB_KEY`
+  改为必填环境变量，代码里不再有真实地址/账户/密钥路径。
+- 私有信息收进 `group/`（gitignore，不入库）：真实 host/port、精确 denylist、运维记录；
+  仓库只提交 `group.example/` 模板。
+- 公开镜像 `zju-ssh` 归档；本仓库未来计划 public。public 前用
+  `tools/public-privacy.ps1` 审计，当前待清理项主要在 `docs/`、`docs/ops/`、
+  `P1-STATUS.md` 与 `lab/deploy` 的机器路径。
 
 **已知问题（已显著缓解，根因仍待捕获）**：执行器进程偶发以 **code 2** 自行结束
 （launcher 日志 `executor exited ... code=2`，无 TRAP/CATCH）。已做四层处理：

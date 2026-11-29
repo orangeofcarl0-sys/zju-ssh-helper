@@ -17,6 +17,12 @@ jobs:
         shell: powershell
         working-directory: client
         run: .\release\release-gate.ps1
+      - name: lab-mcp 安装器（Windows dry-run）
+        shell: powershell
+        run: |
+          $cfg = Join-Path $env:RUNNER_TEMP 'lab-mcp-ci.json'
+          Set-Content -LiteralPath $cfg -Encoding UTF8 -Value '{"lab_host":"192.0.2.10","lab_port":2222,"remote_client":"/opt/lab/bin/labd-client"}'
+          .\lab-mcp\install.ps1 -User test -Config $cfg -Dest (Join-Path $env:RUNNER_TEMP 'lab-mcp-test') -DryRun
 
   labd-tests:
     runs-on: ubuntu-latest
@@ -34,6 +40,32 @@ jobs:
           bash lab/deploy/install-wsl.sh --dry-run --admin-user nobody \
             --lab-root /tmp/lab | sed -n '/^{/,/^}/p' > /tmp/labd.json
           python -c "import json;d=json.load(open('/tmp/labd.json'));assert d['python']['base'].startswith('D:'),d"
+
+  lab-mcp-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: lab-mcp 单元测试
+        working-directory: lab-mcp
+        run: python -m unittest discover -s tests -v
+      - name: 安装器语法与 dry-run
+        run: |
+          bash -n lab-mcp/install.sh
+          printf '%s\n' '{"lab_host":"192.0.2.10","lab_port":2222,"remote_client":"/opt/lab/bin/labd-client"}' > /tmp/lab-mcp-ci.json
+          bash lab-mcp/install.sh --user test --config /tmp/lab-mcp-ci.json \
+            --dest /tmp/lab-mcp-test --dry-run
+
+  public-privacy:
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: public 前隐私审计（不阻塞；输出剩余 blocker）
+        shell: powershell
+        run: .\tools\public-privacy.ps1 -WarnOnly
 
   doc-lint:
     runs-on: windows-latest

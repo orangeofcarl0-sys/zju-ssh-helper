@@ -15,4 +15,4 @@ if ($LASTEXITCODE -ne 0) { throw 'git config core.hooksPath 失败' }
 
 $set = (& git -C $root config --get core.hooksPath).Trim()
 Write-Host ("[i] core.hooksPath = " + $set)
-Write-Host '[i] pre-push 会拒绝推送到公开镜像（zju-ssh）；公开镜像只能走 tools/sync-public.ps1 -Push'
+Write-Host '[i] pre-push 只允许 zju-ssh-helper；归档的 zju-ssh 和任何未知远端都会被拒绝'

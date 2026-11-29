@@ -18,3 +18,7 @@ LICENSE text
 lab/deploy/*.conf text eol=lf
 *.py text eol=lf
 .githooks/* text eol=lf
+# 校验和与组内配置必须按 LF 检出，否则跨平台 sha256sum -c 会因 CRLF 失败
+lab-mcp/config.example.json text eol=lf
+lab-mcp/SHA256SUMS.txt text eol=lf
+group.example/*.json text eol=lf

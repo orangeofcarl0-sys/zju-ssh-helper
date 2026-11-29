@@ -92,22 +92,31 @@ True
 
 找管理员确认，形如 `<LAB_USER>`。**不是** Windows 账户名，也**不是** `a`。
 
-### 1.5 拿到 `lab_mcp.py`
+### 1.5 拿 group 包 / 仓库，运行安装器
 
-管理员会给你这个文件（或告诉你路径）。请放到固定位置：
+标准来源二选一：
+
+- **仓库**：clone `zju-ssh-helper`（当前 private，未来 public），向管理员私下要
+  `config.local.json`，放到仓库根 `group/`；
+- **zip**：收管理员发的 `group-<ver>.zip`，解压后自带 `lab-mcp/` 与
+  `group/config.local.json`。
+
+安装（Windows）：
 
 ```powershell
-$dst = "$env:LOCALAPPDATA\lab-mcp"
-New-Item -ItemType Directory -Force -Path $dst | Out-Null
-# 假设你手上的是 lab_mcp.py，复制过去：
-Copy-Item .\lab_mcp.py "$dst\lab_mcp.py"
+cd lab-mcp
+.\install.ps1 -User <你的Linux用户名>
 ```
 
-> 也可以放在仓库里（例如 `F:\<WORKSPACE>\zju-ssh-helper\lab\lab-mcp\lab_mcp.py`），
-> 但**不要**放在会被同步/清理的目录，否则下次更新客户端就找不到文件了。
->
-> 校验版本：文件第 23 行附近应有 `SERVER_INFO = {"name": "lab-mcp", "version": "0.1.1"}`。
-> **低于 0.1.1 的版本在 Windows 上会触发 `tools/list` 超时**（GBK 编码问题），必须换新版。
+macOS / Linux 用 `./install.sh --user <你的Linux用户名>`。
+
+安装器会校验 `SHA256SUMS.txt`、把 `lab_mcp.py` 复制到
+`%LOCALAPPDATA%\lab-mcp\lab_mcp.py`，并生成 `mcp-config.json`（连接参数来自
+`group/config.local.json`，不用手抄）。
+
+> 校验版本：`py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version` 应输出
+> `{"name": "lab-mcp", "version": "0.2.0"}`。**低于 0.2.0 的版本可能仍带硬编码连接信息**，
+> 必须换新版。不要从全员可写的共享目录直接运行。
 
 ---
 
@@ -299,7 +308,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 
 保存后**新建一个对话**（旧对话不会重新加载工具）。
 
-> 如果 Codex 日志里出现 `timed out awaiting tools/list after 30s`，先确认 `lab_mcp.py` 是 0.1.1 或更新。
+> 如果 Codex 日志里出现 `timed out awaiting tools/list after 30s`，先确认 `lab_mcp.py` 是 0.2.0 或更新。
 
 ### 6.2 ZCode
 
@@ -493,7 +502,7 @@ Get-Content C:\ProgramData\lab\logs\clash-ssh-guard.log -Tail 5
 
 1. 先跑 §7 的本地自测 —— 自测过不了，客户端怎么配都没用。
 2. 自测过了但 agent 里没有：配置语法/路径写错，或**没重启客户端**。
-3. Codex 看日志有没有 `timed out awaiting tools/list` → 版本低于 0.1.1。
+3. Codex 看日志有没有 `timed out awaiting tools/list` → 版本低于 0.2.0。
 
 ### F6 作业立刻 failed
 
@@ -537,7 +546,8 @@ Windows 执行器会报 "directory name is invalid"；别人的目录只会在�
    sudo install -d -m 0700 -o <用户名> -g <用户名> /home/<用户名>/.ssh
    ```
 2. 装公钥：见 §3.3，核对指纹后再写（写入 `/home/<用户名>/.ssh/authorized_keys`，`chown <用户名>:` + `chmod 600`）
-3. 告知三件事：**用户名**、**主机 `192.0.2.10:2222`**、**主机指纹前 8 位**
+3. 告知四件事：**用户名**、**主机 `192.0.2.10:2222`**、**主机指纹前 8 位**、
+   **私下发的 `config.local.json`**（让组员放进仓库根 `group/`，或用 group zip）
 4. 让对方先跑 §5 两步，通过了再发 MCP 配置模板
 
 回收：
@@ -574,4 +584,4 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 
 ---
 
-*最后更新：2026-11-29。文中所有命令和输出都来自实机验证（<WORKSTATION>，`192.0.2.10:2222`，用户 `<LAB_USER>`，`lab-mcp 0.1.1`）。*
+*最后更新：2026-11-30。文中所有命令和输出都来自实机验证（<WORKSTATION>，`192.0.2.10:2222`，用户 `<LAB_USER>`，`lab-mcp 0.2.0`）。*

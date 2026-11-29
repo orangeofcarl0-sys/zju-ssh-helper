@@ -33,6 +33,10 @@ node_modules/
 .idea/
 .zcode/
 
-# 注：本仓库自 2026-11 起为**私有** monorepo，docs/ 下的运维文档
-# （真实 IP / 账户 / 机器名）随仓库入库，不再单独忽略。
-# 对外分发只走 client/ → 公开镜像仓库。
+# ── 组内私有配置（不入库）──
+# group/ 放真实 host/port、精确隐私 denylist、真机运维记录；
+# 仓库只提交 group.example/ 模板。group/ 需自行备份。
+/group/
+
+# lab-mcp / group 打包产物
+/dist/

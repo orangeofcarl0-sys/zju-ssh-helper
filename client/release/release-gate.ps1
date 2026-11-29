@@ -41,7 +41,7 @@ $required = @(
     'zju-ssh.ps1', 'zju-ssh-gui.ps1', 'zju-common.psm1', 'zju-runner.ps1', 'sshpipe.cs', 'zju-ssh.sh',
     'monitor/ssh-log.ps1', 'smoke-test.ps1', 'tools/norm-bom.ps1',
     'release/release-gate.ps1', 'release/package.ps1', 'release/notes-template.md',
-    '.github/workflows/ci.yml', '.github/workflows/release.yml'
+    '.github/workflows/ci.yml'
 )
 foreach ($f in $required) {
     if ((Test-Path (Join-Path $repo $f)) -or (Test-Path (Join-Path $root $f))) { Add-Pass "文件存在 $f" }
@@ -141,7 +141,6 @@ Section '§3 隐私门 · 敏感信息扫描（全部跟踪文件，逐行）'
 
 # 规则即事实源。文档（RELEASE.md/README）不复制规则，避免自命中。
 $privacyRules = @(
-    @{ Name = '工作站固定地址'; Pattern = '192\.0\.2\.10' },
     @{ Name = '私网地址 10.x'; Pattern = '(?<!\d)10\.\d{1,3}\.\d{1,3}\.\d{1,3}(?!\d)' },
     @{ Name = '私网地址 192.168.x'; Pattern = '(?<!\d)192\.168\.\d{1,3}\.\d{1,3}(?!\d)' },
     @{ Name = '私网地址 172.16-31.x'; Pattern = '(?<!\d)172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}(?!\d)' },
@@ -149,12 +148,33 @@ $privacyRules = @(
     @{ Name = '私钥材料'; Pattern = '-----BEGIN [A-Z ]*PRIVATE KEY-----' },
     @{ Name = 'SSH 公钥体'; Pattern = '(?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-[a-z0-9-]+) AAAA[0-9A-Za-z+/=]{20,}' },
     @{ Name = '密码字面量'; Pattern = '(?i)(?:vpnpassword|password|passwd)\s*[=:]\s*["''][^"'']{3,}["'']' },
-    @{ Name = '内部账号名'; Pattern = '\b(?:labadmi[n]|labtes[t])\b' },
-    @{ Name = '机器/工作组名'; Pattern = '\bCYDLA[B]\b|\bDESKTOP-[A-Z0-9]{4,}\b' },
+    @{ Name = '机器/工作组名'; Pattern = '\bDESKTOP-[A-Z0-9]{4,}\b' },
     @{ Name = '个人 Windows 路径'; Pattern = '[A-Za-z]:[\\/]+Data and cod[e]|C:[\\/]+Users[\\/]+(?!Public\b|Default\b)[A-Za-z][A-Za-z0-9_.-]*' },
     @{ Name = '疑似凭据长 base64'; Pattern = '[A-Za-z0-9+/]{80,}={0,2}' },
     @{ Name = '内部凭据文件引用'; Pattern = 'test\-accounts\-credential[s]|\btest\-key[s]\b' }
 )
+
+# Exact private values are deliberately not in the public tree.  Load them from
+# the gitignored group/privacy.local.json for local runs; CI/public runs have
+# only the generic rules above.
+$privateRulesPath = Join-Path $root 'group/privacy.local.json'
+if (Test-Path -LiteralPath $privateRulesPath) {
+    try {
+        $pc = Get-Content -LiteralPath $privateRulesPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $n = 0
+        foreach ($p in @($pc.literal_patterns)) {
+            if (-not $p) { continue }
+            $s = [string]$p
+            if ($s -match '^<.*>$') { continue }
+            $n++
+            $privacyRules += @{ Name = ('私有规则 ' + $n); Pattern = $s }
+        }
+        Add-Pass ("隐私门: 加载 {0} 条本地私有规则" -f $n)
+    }
+    catch {
+        Add-Warn2 ("无法读取 {0}: {1}" -f $privateRulesPath, $_.Exception.Message)
+    }
+}
 
 $privacyFiles = 0
 foreach ($f in $tracked) {
@@ -193,9 +213,9 @@ if ($SkipSmoke) {
 # ---------------------------------------------------------------- 结果
 Section '人工确认清单（发布者逐条心证，脚本无法代查）'
 Write-Host '         1. 全库无真实姓名/学号/工号/宿舍房间号/群号/内部文档截图' -ForegroundColor Yellow
-Write-Host '         2. 公开仓库历史 = 发布树的单提交 orphan 历史；archive/private-history 只留在本地，绝不 push' -ForegroundColor Yellow
-Write-Host '         3. 任何情况下不得 git push --mirror / --all --tags 到公开远端' -ForegroundColor Yellow
-Write-Host '         4. prerelease 转正前：两平台包解压可用 + 校内外实测 ssh zju + Actions 全绿' -ForegroundColor Yellow
+Write-Host '         2. 单仓库：public 前先跑 tools/public-privacy.ps1，blocker 清零；group/ 不入库' -ForegroundColor Yellow
+Write-Host '         3. 只向 zju-ssh-helper 推送；归档的 zju-ssh 不再推送，也不要 --mirror' -ForegroundColor Yellow
+Write-Host '         4. 组内验收：两平台包解压可用 + 校内外实测 ssh zju + CI 全绿' -ForegroundColor Yellow
 
 Write-Host ''
 if ($script:fail -gt 0) {

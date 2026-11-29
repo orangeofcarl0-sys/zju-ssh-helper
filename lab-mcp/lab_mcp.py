@@ -7,6 +7,10 @@ OpenSSH, which does not forward redirected stdin until EOF (observed with
 OpenSSH_for_Windows_9.5p2).
 
 Tools: lab_workstation, lab_plan, lab_job, lab_usage.
+
+Identity is supplied by the environment, never hard-coded:
+  LAB_HOST (required), LAB_USER (required), LAB_KEY (required),
+  LAB_PORT (default 2222), LAB_REMOTE_CLIENT (default /opt/lab/bin/labd-client).
 """
 from __future__ import annotations
 
@@ -20,12 +24,15 @@ import sys
 from typing import Any, Dict, List, Optional
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "lab-mcp", "version": "0.1.1"}
+SERVER_INFO = {"name": "lab-mcp", "version": "0.2.0"}
 
-HOST = os.environ.get("LAB_HOST", "192.0.2.10")
+# Connection identity is deliberately NOT baked in: this file is a public,
+# generic tool.  The installer (or your MCP client config) supplies these.
+# LAB_PORT / LAB_REMOTE_CLIENT are public conventions and may use defaults.
+HOST = os.environ.get("LAB_HOST", "")
 PORT = os.environ.get("LAB_PORT", "2222")
-USER = os.environ.get("LAB_USER", os.environ.get("USER", "<LAB_USER>"))
-KEY = os.environ.get("LAB_KEY", os.path.expanduser("~/.ssh/id_ed25519"))
+USER = os.environ.get("LAB_USER", "")
+KEY = os.environ.get("LAB_KEY", "")
 REMOTE_CLIENT = os.environ.get("LAB_REMOTE_CLIENT", "/opt/lab/bin/labd-client")
 if platform.system() == "Windows":
     _win_ssh = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "OpenSSH", "ssh.exe")
@@ -33,6 +40,17 @@ else:
     _win_ssh = ""
 SSH = os.environ.get("LAB_SSH", _win_ssh if _win_ssh and os.path.exists(_win_ssh) else "ssh")
 DEBUG_LOG = os.environ.get("LAB_MCP_DEBUG", "").strip()
+
+REQUIRED_ENV = ("LAB_HOST", "LAB_USER", "LAB_KEY")
+
+
+def missing_env() -> List[str]:
+    """Return required variables that are absent or empty.
+
+    Read dynamically so the installer/tests can set or clear them without
+    re-importing this module.
+    """
+    return [name for name in REQUIRED_ENV if not os.environ.get(name)]
 
 
 def debug_frame(direction: str, payload: Any) -> None:
@@ -306,6 +324,20 @@ def handle(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def main() -> int:
+    # `--version` is for humans and installers; do not touch stdin.
+    if "--version" in sys.argv[1:]:
+        sys.stdout.write(json.dumps(SERVER_INFO, ensure_ascii=False) + "\n")
+        return 0
+
+    missing = missing_env()
+    if missing:
+        sys.stderr.write(
+            "lab-mcp: missing environment variable(s): " + ", ".join(missing) + "\n"
+            "Run lab-mcp/install.ps1 (Windows) or lab-mcp/install.sh (macOS/Linux),\n"
+            "or set the variables in your MCP client config.\n"
+        )
+        return 3
+
     # MCP stdio is UTF-8 by specification.  On Windows, text-mode stdout
     # defaults to the ANSI code page (often GBK); a client such as Codex
     # then fails to decode our Chinese tool descriptions and reports a

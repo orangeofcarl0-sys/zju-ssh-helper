@@ -42,7 +42,8 @@ SSH 端口        : 2222          （这是 WSL 的 sshd，不是 22）
 远端 labd 客户端 : /opt/lab/bin/labd-client
 主机 ed25519 指纹: SHA256:<HOST_FINGERPRINT>
 我的 Linux 用户名: <管理员填，例如 <LAB_USER>>
-lab_mcp.py 路径  : <管理员填，例如 F:/<WORKSPACE>/zju-ssh-helper/lab/lab-mcp/lab_mcp.py>
+lab_mcp.py 路径  : <管理员填，例如 C:/Users/<他>/AppData/Local/lab-mcp/lab_mcp.py（install.ps1 安装后）>
+私有连接配置     : <管理员填，例如 C:/Users/<他>/zju-ssh-helper/group/config.local.json>
 我用的客户端     : <Codex / ZCode / Claude Code 三选一>
 
 ════ 阶段 1：体检（只读，不通过就停）════
@@ -87,9 +88,14 @@ lab_mcp.py 路径  : <管理员填，例如 F:/<WORKSPACE>/zju-ssh-helper/lab/la
   Host key verification failed  → 阶段 3 没做完。
   Connection timed out          → 网络问题，回阶段 1。
 
-════ 阶段 5：确认 lab_mcp.py 版本 ════
-读取 lab_mcp.py，找到 SERVER_INFO 那一行。
-  - version 必须 >= 0.1.1。低于它的话，Windows 下会出现 tools/list 超时（GBK 编码问题），
+════ 阶段 5：安装并确认 lab_mcp.py 版本 ════
+先在仓库根运行安装器（不要手抄 host/port）：
+  cd lab-mcp
+  .\install.ps1 -User <用户名> -Config "<私有连接配置>"
+安装器会校验 SHA256、复制到 %LOCALAPPDATA%\lab-mcp\lab_mcp.py，并生成 mcp-config.json。
+然后运行：
+  py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
+  - 必须输出 0.2.0 或更新。低于 0.2.0 会带硬编码连接信息（且 Windows 下可能 tools/list 超时），
     停下来告诉我换新版，不要继续。
   - 同时确认文件能被 py -3 执行：把手册 §7 的 initialize 请求粘进 stdin，能返回 JSON 即算通过（lab_mcp.py 没有 --help，直接运行会等 stdin）。
 
@@ -155,7 +161,8 @@ JSON 里反斜杠要写成 \\，TOML 里用正斜杠 /。写完打印改动摘�
 | 占位符 | 换成 | 备注 |
 |---|---|---|
 | `<管理员填，例如 <LAB_USER>>` | 该组员的 Linux 用户名 | 不是 Windows 账户名 |
-| `<管理员填，例如 F:/...lab_mcp.py>` | 分发出去的 `lab_mcp.py` 绝对路径 | 建议统一用 `C:/Users/<他>/AppData/Local/lab-mcp/lab_mcp.py` |
+| `<管理员填，例如 ...lab_mcp.py>` | 安装后的 `lab_mcp.py` 绝对路径 | 统一用 `C:/Users/<他>/AppData/Local/lab-mcp/lab_mcp.py`（`lab-mcp/install.ps1` 生成） |
+| `<管理员填，例如 ...config.local.json>` | 私下发的连接配置路径 | 组员放进仓库根 `group/`，或直接用 group zip |
 | `<Codex / ZCode / Claude Code 三选一>` | 他实际用的客户端 | 决定阶段 7 走哪个分支 |
 
 另外**口头或另发一条**给他主机指纹的前 8 位（`<HOST_FINGERPRINT>`），让他能独立核对 ——
@@ -170,14 +177,14 @@ JSON 里反斜杠要写成 \\，TOML 里用正斜杠 /。写完打印改动摘�
 ```text
 帮我接上课题组工作站的 MCP。工作站 192.0.2.10:2222，远端客户端
 /opt/lab/bin/labd-client，主机指纹应为 SHA256:<HOST_FINGERPRINT>。
-我的 Linux 用户名是 <用户名>，lab_mcp.py 在 <路径>，我用 <客户端>。
+我的 Linux 用户名是 <用户名>，仓库/group zip 在 <路径>，私有连接配置在 <config.local.json 路径>，我用 <客户端>。
 
 要求：
 1. 先体检：py -3 --version、ssh -V、Test-NetConnection 192.0.2.10 -Port 2222 -InformationLevel Quiet
 2. 没有 ~/.ssh/lab_ed25519 就生成（空口令），有就复用；把指纹给我
 3. ssh-keyscan 核对主机指纹，不一致立即停止；一致再用 accept-new 写 known_hosts
 4. 两次验证：echo LAB_OK; id  和  labd-client --call hello '{}'，都要带 -o BatchMode=yes
-5. 确认 lab_mcp.py 版本 >= 0.1.1（低于会 tools/list 超时）
+5. 先跑 lab-mcp/install.ps1（读 config.local.json），再确认 lab_mcp.py 版本 >= 0.2.0
 6. 本地自测 tools/list 出四个工具、lab_workstation 出 <WORKSTATION>-labrunner
 7. 最后写客户端配置，并给我一张验收表：哪步通过、证据是什么、哪步没做
 

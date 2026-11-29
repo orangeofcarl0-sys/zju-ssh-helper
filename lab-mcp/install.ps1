@@ -1,0 +1,139 @@
+﻿# lab-mcp/install.ps1 — install lab-mcp and generate an MCP client config.
+#
+# This script is public: it contains no workstation address, account or key.
+# Connection values come from -Config (default: ..\group\config.local.json).
+#
+# Usage:
+#   .\install.ps1 -User <linux-user>
+#   .\install.ps1 -User <linux-user> -Config <path> -Key <path> -Test
+#   .\install.ps1 -User <linux-user> -Dest <dir> -DryRun
+param(
+    [Parameter(Mandatory = $true)][string]$User,
+    [string]$Key = "",
+    [string]$Config = "",
+    [string]$Dest = "",
+    [switch]$Test,
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = 'Stop'
+$Here = $PSScriptRoot
+
+if (-not $Config) { $Config = Join-Path (Split-Path -Parent $Here) 'group\config.local.json' }
+if (-not $Key) { $Key = Join-Path $env:USERPROFILE '.ssh\lab_ed25519' }
+if (-not $Dest) {
+    if ($env:LOCALAPPDATA) { $Dest = Join-Path $env:LOCALAPPDATA 'lab-mcp' }
+    else { $Dest = Join-Path $env:USERPROFILE 'AppData\Local\lab-mcp' }
+}
+if ($Key -like '~*') { $Key = Join-Path $env:USERPROFILE $Key.Substring(1).TrimStart('\', '/') }
+
+function Stop-Install([string]$Message) { throw $Message }
+
+$User = $User.Trim()
+if (-not $User -or $User -match '[\s@]') {
+    Stop-Install '-User must be your Linux username (no spaces or @).'
+}
+
+if (-not (Test-Path -LiteralPath $Config)) {
+    Stop-Install ("config not found: {0}`nGet config.local.json from the lab admin, or pass -Config <path>." -f $Config)
+}
+$Config = (Resolve-Path -LiteralPath $Config).Path
+try {
+    $conn = Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json
+} catch {
+    Stop-Install ("config is not valid JSON: {0}`n{1}" -f $Config, $_.Exception.Message)
+}
+foreach ($k in @('lab_host', 'lab_port', 'remote_client')) {
+    if (-not $conn.$k) { Stop-Install ("config missing key: {0} ({1})" -f $k, $Config) }
+}
+$labHost = [string]$conn.lab_host
+$labPort = [string]$conn.lab_port
+$remoteClient = [string]$conn.remote_client
+if ($labHost -match '^<.*>$') {
+    Stop-Install ("config still has a placeholder lab_host: {0}" -f $labHost)
+}
+
+$tool = Join-Path $Here 'lab_mcp.py'
+if (-not (Test-Path -LiteralPath $tool)) { Stop-Install ("missing {0}" -f $tool) }
+$sums = Join-Path $Here 'SHA256SUMS.txt'
+if (-not (Test-Path -LiteralPath $sums)) { Stop-Install ("missing {0}" -f $sums) }
+
+$match = Select-String -LiteralPath $sums -Pattern '(\S+)\s+lab_mcp\.py$' | Select-Object -First 1
+if (-not $match) { Stop-Install 'SHA256SUMS.txt has no lab_mcp.py entry.' }
+$expected = $match.Matches[0].Groups[1].Value.ToLowerInvariant()
+$actual = (Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($expected -ne $actual) {
+    Stop-Install ("lab_mcp.py checksum mismatch`n  expected {0}`n  actual   {1}`nRe-download the tool/zip." -f $expected, $actual)
+}
+
+$pyCmd = $null
+$pyArgs = @()
+if (Get-Command py -ErrorAction SilentlyContinue) { $pyCmd = 'py'; $pyArgs = @('-3') }
+elseif (Get-Command python -ErrorAction SilentlyContinue) { $pyCmd = 'python'; $pyArgs = @() }
+else { Stop-Install 'Python 3 not found in PATH (neither py nor python).' }
+
+$target = Join-Path $Dest 'lab_mcp.py'
+$configOut = Join-Path $Dest 'mcp-config.json'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+
+$mcp = [ordered]@{
+    mcpServers = [ordered]@{
+        lab = [ordered]@{
+            command = $pyCmd
+            args    = @($pyArgs + @($target))
+            env     = [ordered]@{
+                LAB_HOST          = $labHost
+                LAB_PORT          = $labPort
+                LAB_USER          = $User
+                LAB_KEY           = $Key
+                LAB_REMOTE_CLIENT = $remoteClient
+            }
+        }
+    }
+}
+$json = $mcp | ConvertTo-Json -Depth 10
+
+if ($DryRun) {
+    Write-Host '[dry] lab-mcp install'
+    Write-Host ("[dry] config : {0}" -f $Config)
+    Write-Host ("[dry] tool   : {0}" -f $tool)
+    Write-Host ("[dry] dest   : {0}" -f $target)
+    Write-Host ("[dry] mcp    : {0}" -f $configOut)
+    Write-Host ("[dry] python : {0} {1}" -f $pyCmd, ($pyArgs -join ' '))
+    Write-Host ''
+    Write-Host $json
+    return
+}
+
+if (-not (Test-Path -LiteralPath $Dest)) {
+    New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+}
+foreach ($f in @($target, $configOut)) {
+    if (Test-Path -LiteralPath $f) {
+        Copy-Item -LiteralPath $f -Destination ("{0}.bak-{1}" -f $f, $stamp) -Force
+    }
+}
+Copy-Item -LiteralPath $tool -Destination $target -Force
+[System.IO.File]::WriteAllText($configOut, $json, (New-Object System.Text.UTF8Encoding($false)))
+
+Write-Host ("[i] installed {0}" -f $target)
+Write-Host ("[i] generated {0}" -f $configOut)
+Write-Host ''
+Write-Host 'Add this mcpServers block to your MCP client config, then restart the client:'
+Write-Host ''
+Write-Host $json
+Write-Host ''
+
+if (-not (Test-Path -LiteralPath $Key)) {
+    Write-Warning ("private key not found: {0} (config generated anyway; use -Key to point at it)" -f $Key)
+}
+
+if ($Test) {
+    $ssh = (Get-Command ssh -ErrorAction SilentlyContinue).Source
+    if (-not $ssh) { Stop-Install 'ssh not found in PATH.' }
+    $remoteCmd = "$remoteClient --call hello '{}'"
+    & $ssh -T -p $labPort -i $Key -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 "$User@$labHost" $remoteCmd
+    if ($LASTEXITCODE -ne 0) {
+        Stop-Install ("-Test failed (exit {0}). Connect once manually to accept the host key, then retry." -f $LASTEXITCODE)
+    }
+}

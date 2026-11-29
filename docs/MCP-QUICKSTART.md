@@ -9,8 +9,9 @@
 - [ ] 你的机器能访问 `192.0.2.10:2222`（校内/VPN）。
 - [ ] Windows 有 `ssh.exe`：`ssh -V`。
 - [ ] 有 Python 3.9+：`py -3 --version`。
-- [ ] 你拿到了 `lab_mcp.py`（本机路径，例如
-      `C:\Users\<你>\AppData\Local\lab-mcp\lab_mcp.py`）。
+- [ ] 你从仓库 `lab-mcp/`（或管理员发的 group zip）运行过安装器：
+      `.\install.ps1 -User <你的Linux用户名>` / `./install.sh --user <你的Linux用户名>`。
+- [ ] 你从管理员私下拿到了 `config.local.json`，放在仓库根 `group/`（zip 方式已内置）。
 
 ## 1. 生成专用 key（只做一次）
 
@@ -106,7 +107,7 @@ Codex 桌面版也可以图形化添加：`Ctrl+,` → 搜 `MCP` → **MCP 服�
 `mcp__lab__lab_workstation` 等工具。
 
 > 如果 Codex 日志报 `timed out awaiting tools/list after 30s`，先确认
-> `lab_mcp.py` 是 **0.1.1 或更新**（修复了 Windows GBK stdout 导致的中文描述解析失败）。
+> `lab_mcp.py` 是 **0.2.0 或更新**（修了 Windows GBK stdout；0.2.0 起连接信息只走 env）。
 
 完整模板见 [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §4.5。
 
