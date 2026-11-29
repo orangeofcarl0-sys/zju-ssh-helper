@@ -1,8 +1,16 @@
 {
+  "schemaVersion": 3,
   "server": "rvpn.zju.edu.cn",
-  "port": 443,
+  "zjuPort": 443,
+  "zjuChannel": "nightly",
+  "zjuRepo": "Mythologyli/zju-connect",
   "vpnUser": "",
-  "vpnPassword": "",
+  "vpnPasswordEnc": "",
   "sshHost": "",
-  "sshPort": 22
+  "sshPort": 22,
+  "sshUser": "",
+  "hostAlias": "zju",
+  "idFile": "~/.ssh/id_ed25519",
+  "mode": "tun",
+  "theme": "dark"
 }

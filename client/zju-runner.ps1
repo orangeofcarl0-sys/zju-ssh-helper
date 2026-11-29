@@ -11,7 +11,10 @@ param(
     [Parameter(Mandatory = $true)][string]$Log,
     [Parameter(Mandatory = $true)][string]$Inbox,
     [string]$Status = '',
-    [string]$Mode = 'tun'
+    [string]$Mode = 'tun',
+    # 新增：口令从 DPAPI 配置解出后注入子进程环境，命令行文件里只留占位符
+    [string]$ConfigPath = '',
+    [string]$SecretEnv = ''
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -42,9 +45,28 @@ if ($Status) {
 
 # exec.cmd 只做重定向：内核输出 → 日志文件。stdin 不在这里处理，由本进程以管道持有
 # （cmd /c 不消费 stdin，内核继承到的就是本进程给的那个管道）。
-# 必须 @echo off：否则 cmd 会把整条命令行（含 -password 明文）回显进日志文件。
 $execCmd = "$RunCmd.exec.cmd"
-Set-Content -LiteralPath $execCmd -Value ('@echo off' + "`r`n" + '"' + $RunCmd + '" > "' + $Log + '" 2>&1' + "`r`nexit /b 0") -Encoding ASCII
+Set-Content -LiteralPath $execCmd -Value ('@echo off' + "`r`n" + '"' + $RunCmd + '" > "' + $Log + '" 2>&1' + "`r`nexit /b 0") -Encoding Default
+
+# 口令只在本进程内存里出现一次：从 DPAPI 配置解出 → 注入子进程环境 → 内核命令行里的
+# %ZJU_PW% 由 cmd 展开。这样磁盘上（kernel-cmd.txt / *.cmd）和日志里都不会有明文。
+$vpnSecret = $null
+if ($SecretEnv) {
+    $cfg = $null
+    try {
+        Import-Module (Join-Path $PSScriptRoot 'zju-common.psm1') -Force -DisableNameChecking
+        $localCfg = if ($ConfigPath) { $ConfigPath } else { Join-Path $env:LOCALAPPDATA 'zju-ssh\config.json' }
+        $cfg = Get-ToolConfig -LocalPath $localCfg -ToolPath (Join-Path $PSScriptRoot 'config.json')
+    } catch {
+        Write-RunnerLog ('读取配置失败：' + $_.Exception.Message)
+    }
+    if (-not $cfg -or -not $cfg.vpnPassword) {
+        Write-RunnerLog '无法解密上网密码（换了 Windows 账户/机器？）——请以当前用户重跑 init'
+        exit 3
+    }
+    $vpnSecret = [string]$cfg.vpnPassword
+    Write-RunnerLog ('已从 DPAPI 配置解出口令（{0} 字符），仅注入子进程环境' -f $vpnSecret.Length)
+}
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $env:ComSpec
@@ -52,8 +74,10 @@ $psi.Arguments = '/c ""' + $execCmd + '""'
 $psi.UseShellExecute = $false
 $psi.RedirectStandardInput = $true
 $psi.CreateNoWindow = $true
+if ($SecretEnv -and $vpnSecret) { $psi.EnvironmentVariables[$SecretEnv] = $vpnSecret }
 
 $p = [System.Diagnostics.Process]::Start($psi)
+$vpnSecret = $null   # 交给子进程环境后不再留在本进程变量里
 
 # 轮询收件箱：新增的非空行 → 内核 stdin。行数回退（收件箱被清空）时重置水位。
 $consumed = 0
@@ -81,8 +105,8 @@ try {
     Write-RunnerLog ("内核进程已退出（退出码 {0}）" -f $code)
     if ($Status) { Remove-Item -LiteralPath $Status -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $execCmd -Force -ErrorAction SilentlyContinue
-    # 内核命令行文件含 -password 明文。临时文件（一键连接用）用完即删；
-    # 计划任务用的持久文件（logs\kernel-cmd.txt）保留，否则下次开机自启会找不到。
+    # 内核命令行文件现在只含 %ZJU_PW% 占位符（明文在环境变量里，随进程消失）。
+    # 临时文件（一键连接用）用完即删；计划任务用的持久文件保留，否则下次开机自启找不到。
     if ($RunCmd -and ($RunCmd.StartsWith($env:TEMP, [StringComparison]::OrdinalIgnoreCase))) {
         Remove-Item -LiteralPath $RunCmd -Force -ErrorAction SilentlyContinue
     }

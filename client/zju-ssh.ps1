@@ -40,6 +40,10 @@ $mBegin = '# >>> zju-ssh >>>'
 $mEnd = '# <<< zju-ssh <<<'
 $idFile = '~/.ssh/id_ed25519'
 $taskName = 'ZJU-SSH-Tunnel'
+# 落盘命令行里的密码占位符：真正的明文只由 runner 从 DPAPI 配置解出后注入子进程环境
+$script:SecretPlaceholder = '%ZJU_PW%'
+# 本次启动时刻：就绪判定要求日志在该时刻之后才更新，避免用上一轮的 "VPN client started" 假成功
+$script:runStartedAt = $null
 
 function Get-Cfg { Get-ToolConfig -LocalPath $cfgLocal -ToolPath $cfgTool }
 
@@ -77,29 +81,47 @@ function Resolve-Targets {
     @{ Host = $host_; Port = $port; Alias = $alias }
 }
 
-function Get-ZcArgs([bool]$tun) {
+function Get-ZcArgs([bool]$tun, [switch]$Redact) {
     $cfg = Get-Cfg
     $zport = if ($ZjuPort -gt 0) { $ZjuPort } else { [int](Get-CfgValue -Cfg $cfg -Key 'zjuPort') }
+    # -Redact：写进磁盘文件时用占位符，明文只允许存在于 runner 进程内存里（见 zju-runner.ps1）
+    $pw = if ($Redact) { $script:SecretPlaceholder } else { $cfg.vpnPassword }
     $a = @('-protocol','atrust','-server',(Get-CfgValue -Cfg $cfg -Key 'server'),'-port',"$zport",
-           '-username',$cfg.vpnUser,'-password',$cfg.vpnPassword,
+           '-username',$cfg.vpnUser,'-password',$pw,
            '-client-data-file',(Join-Path $bin 'client_data.json'))
     if ($tun) { $a += @('-tun-mode','-add-route','-dns-hijack','-fake-ip') }
     return $a
 }
 
+# 内核命令行（一条字符串）。占位符必须由 cmd 展开，所以要自带引号；其余参数走统一引号规则。
+function Get-ZcCommandLine([bool]$tun, [switch]$Redact) {
+    $argv = @(Get-ZcArgs $tun -Redact:$Redact)
+    $parts = foreach ($a in $argv) {
+        if ($Redact -and $a -eq $script:SecretPlaceholder) { '"' + $script:SecretPlaceholder + '"' }
+        else { ConvertTo-CmdArg $a }
+    }
+    return ('"' + $zc + '" ' + ($parts -join ' '))
+}
+
 # ---- init 子步骤 1：编译 sshpipe（仅 socks 模式需要）----
+# 版本标记：只看时间戳会在"换了源码但时间戳更旧"时留下旧 exe（auto 拉起错误脚本名的 bug 就藏在旧 exe 里）
+$script:SshpipeBuild = '2'
 function Build-Sshpipe {
     $csc = @("$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
              "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe") |
             Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $csc) { throw '未找到 .NET Framework csc.exe（Windows 10/11 应自带）' }
+    New-Item -ItemType Directory -Force -Path $bin | Out-Null
     $src = Join-Path $toolDir 'sshpipe.cs'
-    $needBuild = (-not (Test-Path $sshPipe)) -or
+    $marker = Join-Path $bin 'sshpipe.version'
+    $have = if (Test-Path $marker) { ([string](Get-Content $marker -Raw)).Trim() } else { '' }
+    $needBuild = (-not (Test-Path $sshPipe)) -or ($have -ne $script:SshpipeBuild) -or
                  ((Get-Item $src).LastWriteTime -gt (Get-Item $sshPipe -ErrorAction SilentlyContinue).LastWriteTime)
     if ($needBuild) {
         $outArg = '/out:"' + $sshPipe + '"'
         & $csc /nologo $outArg /target:exe $src
         if ($LASTEXITCODE -ne 0) { throw 'sshpipe 编译失败' }
+        Set-Content -Path $marker -Value $script:SshpipeBuild -Encoding ASCII
     }
     Write-Ok 'sshpipe.exe 就绪'
 }
@@ -222,7 +244,8 @@ function Write-SshConfig([string]$Mode, [string]$SshUser, [hashtable]$t) {
         if ($inBlock) { if ($l -match ('^\s*' + [regex]::Escape($mEnd))) { $inBlock = $false }; continue }
         $keep.Add($l)
     }
-    $blockBody = "Host $($t.Alias)`n    HostName $($t.Host)`n    Port $($t.Port)`n    User $SshUser`n    IdentityFile $idFile"
+    $idf = Get-CfgValue -Cfg (Get-Cfg) -Key 'idFile'
+    $blockBody = "Host $($t.Alias)`n    HostName $($t.Host)`n    Port $($t.Port)`n    User $SshUser`n    IdentityFile $idf"
     if ($Mode -eq 'socks') {
         $pipePath = ($bin -replace '\\', '/')
         $blockBody += "`n    ProxyCommand `"$pipePath/sshpipe.exe`" auto %h %p"
@@ -234,7 +257,8 @@ function Write-SshConfig([string]$Mode, [string]$SshUser, [hashtable]$t) {
     foreach ($l in ($blockBody -split "`n")) { $out.Add($l) }
     $out.Add($mEnd)
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $sshConfigPath) | Out-Null
-    Set-Content -Path $sshConfigPath -Value ($out -join "`r`n") -Encoding ASCII
+    # 不能用 ASCII（会把用户已有的中文注释变成 ?）；也不能用 PS 默认 UTF8（带 BOM，OpenSSH 不认）
+    [System.IO.File]::WriteAllText($sshConfigPath, ($out -join "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
     # 收紧 ssh 配置 ACL（仅当前用户+SYSTEM）：既满足 OpenSSH 的权限校验，
     # 也自愈历史损坏（如被其他进程写入带多余 ACE 的文件）
     icacls $sshConfigPath /inheritance:r /grant "${env:USERNAME}:F" /grant "NT AUTHORITY\SYSTEM:F" | Out-Null
@@ -282,9 +306,15 @@ function Invoke-Init {
         else { $VpnPassword = Read-HostSafeSecure '上网密码（不回显）' }
     }
     $zjuVersion = if ($old) { [string]$old.zjuVersion } else { '' }
+    # 键名必须与读取方一致（zjuPort）；同时保留通道/资产日期/自定义 repo 等元数据，
+    # 否则重跑一次 init（或点一次 GUI「保存配置」）就会把 stable 悄悄切回 nightly。
     Save-ToolConfig -Cfg ([PSCustomObject]@{
         server = if ($Server) { $Server } else { Get-CfgValue -Cfg $old -Key 'server' }
-        port = if ($ZjuPort -gt 0) { $ZjuPort } else { [int](Get-CfgValue -Cfg $old -Key 'zjuPort') }
+        zjuPort = if ($ZjuPort -gt 0) { $ZjuPort } else { [int](Get-CfgValue -Cfg $old -Key 'zjuPort') }
+        zjuChannel = Get-CfgValue -Cfg $old -Key 'zjuChannel'
+        zjuAssetDate = Get-CfgValue -Cfg $old -Key 'zjuAssetDate'
+        zjuRepo = if ($ZjuRepo) { $ZjuRepo } else { Get-CfgValue -Cfg $old -Key 'zjuRepo' }
+        idFile = Get-CfgValue -Cfg $old -Key 'idFile'
         vpnUser = $VpnUser; vpnPassword = $VpnPassword
         sshHost = if ($SshHost) { $SshHost } else { Get-CfgValue -Cfg $old -Key 'sshHost' }
         sshPort = if ($SshPort -gt 0) { $SshPort } else { [int](Get-CfgValue -Cfg $old -Key 'sshPort') }
@@ -370,38 +400,53 @@ function Invoke-Up {
         Install-Wintun | Out-Null
     }
     New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
-    if ($cfg.mode -eq 'tun') {
-        # 解耦设计：连接不依赖"开机自启"注册——任务在则静默复用（无 UAC），不在则当场 UAC 拉起隧道。
-        # 需要管理员是 Windows 对 TUN 虚拟网卡的要求；"注册自启"只是可选的持久化功能，不是连接前置条件。
-        $t = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-        # 任务注册时指向当时的 runner/内核路径：换了新解压目录后旧任务会拉起旧内核（或死路径），
-        # 表现为"已在运行但永远不通"。校验任务动作里是否含当前目录，不一致则改直接提权启动并提示重注册。
-        if ($t) {
-            $tAct = ([string]$t.Actions[0].Execute + ' ' + [string]$t.Actions[0].Arguments)
-            if ($tAct -like ('*' + $toolDir + '*')) {
-                Write-Host '[up] 通过计划任务启动 TUN 隧道...'
-                $prevEa = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-                schtasks /run /tn $taskName | Out-Null
-                $runOk = ($LASTEXITCODE -eq 0)
-                $ErrorActionPreference = $prevEa
-                if (-not $runOk) { throw '[up] 计划任务启动失败（schtasks /run）——重跑 install-task 注册或运行 doctor 排查' }
+
+    # 临界区只包住"启动"：两个 up 同时进来时只有一个能过；
+    # 等待就绪放在锁外，否则 GUI 里 down 会被挡到 90s 之后（MFA 场景下就是永久）。
+    $mtx = Enter-ZjuMutex
+    if (-not $mtx) { throw '[up] 另一个 up/down 正在进行——若卡在验证码，先执行 down 再重试' }
+    try {
+        if ($cfg.mode -eq 'tun') {
+            # 解耦设计：连接不依赖"开机自启"注册——任务在则静默复用（无 UAC），不在则当场 UAC 拉起隧道。
+            # 需要管理员是 Windows 对 TUN 虚拟网卡的要求；"注册自启"只是可选的持久化功能，不是连接前置条件。
+            $t = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+            # 任务注册时指向当时的 runner/内核路径：换了新解压目录后旧任务会拉起旧内核（或死路径），
+            # 表现为"已在运行但永远不通"。校验任务动作里是否含当前目录，不一致则改直接提权启动并提示重注册。
+            if ($t) {
+                $tAct = ([string]$t.Actions[0].Execute + ' ' + [string]$t.Actions[0].Arguments)
+                if ($tAct -like ('*' + $toolDir + '*')) {
+                    if ($tAct -notlike '*-ConfigPath*') {
+                        Write-Warn2 '自启任务还是旧格式（内核命令行里有明文密码）——建议重跑 install-task 升级'
+                    }
+                    Write-Host '[up] 通过计划任务启动 TUN 隧道...'
+                    $script:runStartedAt = Get-Date
+                    $prevEa = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+                    schtasks /run /tn $taskName | Out-Null
+                    $runOk = ($LASTEXITCODE -eq 0)
+                    $ErrorActionPreference = $prevEa
+                    if (-not $runOk) { throw '[up] 计划任务启动失败（schtasks /run）——重跑 install-task 注册或运行 doctor 排查' }
+                } else {
+                    Write-Warn2 ('已注册的开机自启任务指向其他目录（' + $tAct.Trim() + '）——本次改为直接提权启动；如需自启，请在当前目录重跑 install-task')
+                    Start-ZjuTunnel -Tun $true
+                }
             } else {
-                Write-Warn2 ('已注册的开机自启任务指向其他目录（' + $tAct.Trim() + '）——本次改为直接提权启动；如需自启，请在当前目录重跑 install-task')
                 Start-ZjuTunnel -Tun $true
             }
         } else {
-            Start-ZjuTunnel -Tun $true
+            # SOCKS 同样交给 runner：内核 stdin 受控，挑战口令可在界面输入（不再依赖最小化控制台窗口）
+            Start-ZjuTunnel -Tun $false
         }
+    } finally { Exit-ZjuMutex $mtx }
+
+    if ($cfg.mode -eq 'tun') {
         Write-Host '[up] 等待隧道建立（最多 90s，下方实时转发 zju-connect 日志）...'
         $logF = Get-ZjuLogFile
-        # 就绪判据 = 内核日志出现成功标志，而不是"进程存在"（后者在认证前就已成立，会误报就绪）
+        # 就绪判据 = 本次启动之后内核日志出现成功标志，而不是"进程存在"或"历史日志里有标志"
         $r = Wait-ZjuReady -LogFile $logF -Ready { Test-ZjuLoggedReady $logF } -Alive { Get-ZjuProc }
         if ($r -eq 'ready') { Write-Ok 'zju-connect 已运行（TUN，隧道已就绪）'; return }
         if ($r -eq 'exited') { throw ('[up] 隧道进程已退出——看上方内核日志定位（账号/密码/验证码/协议）' + (Get-ChannelHint)) }
         throw ('[up] 启动超时——看上方 zju-connect 日志定位（账号/密码/验证码/协议），或运行 doctor' + (Get-ChannelHint))
     }
-    # SOCKS 同样交给 runner：内核 stdin 受控，挑战口令可在界面输入（不再依赖最小化控制台窗口）
-    Start-ZjuTunnel -Tun $false
     Write-Host '[up] 等待 SOCKS5 就绪（最多 90s，下方实时转发 zju-connect 日志）...'
     $logF = Get-ZjuLogFile
     # SOCKS 以端口可连为准（内核起监听即代表认证已完成）
@@ -428,30 +473,37 @@ function Get-ZjuLogTail {
 
 # 启动隧道：写内核命令行文件 → runner 持有其 stdin（收件箱转发口令）→ 输出落日志。
 # TUN 需管理员（虚拟网卡），经 UAC 提权启动 runner；SOCKS 免提权，直接隐藏窗口启动。
+# 命令行文件里只有 %ZJU_PW% 占位符，明文由 runner 从 DPAPI 配置解出、注入子进程环境。
 function Start-ZjuTunnel([bool]$Tun) {
     New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
     Remove-Item -LiteralPath $inboxPath -Force -ErrorAction SilentlyContinue   # 清空上一轮口令
     $logF = Get-ZjuLogFile
+    $script:runStartedAt = Get-Date
     $runCmd = Join-Path $env:TEMP ('zju-kernel-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.cmd')
-    Set-Content -Path $runCmd -Value ('"' + $zc + '" ' + ((Get-ZcArgs $Tun) -join ' ')) -Encoding ASCII
+    Set-Content -Path $runCmd -Value ('@echo off' + "`r`n" + (Get-ZcCommandLine $Tun -Redact)) -Encoding Default
     $runner = Join-Path $toolDir 'zju-runner.ps1'
-    $rArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"' + $runner + '"'),
-               '-RunCmd',('"' + $runCmd + '"'),'-Log',('"' + $logF + '"'),
-               '-Inbox',('"' + $inboxPath + '"'),'-Status',('"' + $statusPath + '"'),
-               '-Mode',$(if ($Tun) { 'tun' } else { 'socks' }))
+    $rArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$runner,
+               '-RunCmd',$runCmd,'-Log',$logF,
+               '-Inbox',$inboxPath,'-Status',$statusPath,
+               '-Mode',$(if ($Tun) { 'tun' } else { 'socks' }),
+               '-ConfigPath',$cfgLocal,'-SecretEnv','ZJU_PW')
     if ($Tun) {
         Write-Host '[up] 请求管理员权限启动隧道（UAC 弹窗请点“是”）...'
+        # 用 EncodedCommand 承载整条启动命令：路径含空格/中文/引号都不会破坏 cmd 解析，
+        # 且 .cmd 本身恒为纯 ASCII（base64）。提权 PS 只负责拉起 runner，拉起后立即退出，
+        # 所以 WaitForExit 不会等整条隧道（这是旧实现用 start /min 的原因，现在不再需要）。
+        $argLine = ConvertTo-CmdArgLine $rArgs
+        $psStr = "'" + ($argLine -replace "'", "''") + "'"
+        $inner = 'Start-Process -FilePath ''powershell.exe'' -ArgumentList ' + $psStr + ' -WindowStyle Hidden'
+        $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($inner))
         $elCmd = Join-Path $env:TEMP ('zju-elev-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.cmd')
-        $inner = 'powershell ' + ($rArgs -join ' ')
-        Set-Content -Path $elCmd -Value ('start "zju-runner" /min ' + $inner + "`r`nexit /b 0") -Encoding ASCII
-        # 关键：用 -PassThru + WaitForExit() 只等"提权启动器"，绝不能用 -Wait
-        # （-Wait 会等整棵进程树，隧道长驻 → up 永不返回，GUI 永远卡在"正在连接"）
+        Set-Content -Path $elCmd -Value ('powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + $enc + "`r`nexit /b 0") -Encoding ASCII
         try {
             $lp = Start-Process -FilePath $elCmd -Verb RunAs -PassThru
             [void]$lp.WaitForExit(15000)
         } catch { throw '[up] 已取消管理员授权，隧道未启动（创建 TUN 虚拟网卡需要管理员权限）' }
     } else {
-        Start-Process -FilePath 'powershell' -ArgumentList $rArgs -WindowStyle Hidden
+        Start-Process -FilePath 'powershell' -ArgumentList (ConvertTo-CmdArgLine $rArgs) -WindowStyle Hidden
     }
     Start-Sleep -Milliseconds 900   # 等 runner 把日志文件与状态文件建起来
 }
@@ -462,6 +514,13 @@ function Start-ZjuTunnel([bool]$Tun) {
 function Test-ZjuLoggedReady {
     param([string]$LogFile)
     if (-not $LogFile -or -not (Test-Path $LogFile)) { return $false }
+    # 必须是"本次启动之后"写过的日志：runner 启动内核时才截断文件，UAC/计划任务拉起慢时
+    # 旧日志里的 "VPN client started" 会先被读到，导致 up 在用户输入验证码之前就假成功。
+    if ($script:runStartedAt) {
+        try {
+            if ((Get-Item $LogFile).LastWriteTime -lt $script:runStartedAt) { return $false }
+        } catch { return $false }
+    }
     $text = ''
     try {
         $fs = [System.IO.File]::Open($LogFile, 'Open', 'Read', 'ReadWrite')
@@ -479,10 +538,13 @@ function Wait-ZjuReady {
     param([string]$LogFile, [scriptblock]$Ready, [scriptblock]$Alive)
     $start = Get-Date
     $deadline = $start.AddSeconds(90)
+    # 人工认证（图形码要手点、短信要等手机）可以顺延，但必须有绝对上限：
+    # 旧实现只要日志里还留着挑战提示就无限顺延，MFA 卡住时 up 永远不返回、GUI 的停止按钮也被禁用。
+    $hardCap = $start.AddSeconds(300)
     $script:lastTail = ''
     $script:challengeShown = ''
     $script:captchaShown = ''
-    while ((Get-Date) -lt $deadline) {
+    while (((Get-Date) -lt $deadline) -and ((Get-Date) -lt $hardCap)) {
         if (& $Ready) { return 'ready' }
         if ($Alive -and -not (& $Alive)) { return 'exited' }
         Start-Sleep -Seconds 1
@@ -516,44 +578,61 @@ function Wait-ZjuReady {
         }
         # 人工认证期间不按秒表催：图形码要手点、短信要等手机，可能远超 90s。
         if ($ch -or $cap) {
-            $deadline = (Get-Date).AddSeconds(120)
+            $next = (Get-Date).AddSeconds(120)
+            if ($next -gt $hardCap) { $next = $hardCap }
+            $deadline = $next
         } elseif ($el -ge 3 -and $el % 5 -eq 0) {
             Write-Host ("[up] 建立中… {0}s/90s" -f $el)
         }
+    }
+    if ((Get-Date) -ge $hardCap) {
+        Write-Warn2 '[up] 人工认证等待已达上限 5 分钟——本次按超时处理；请重新连接，或先在浏览器完成图形验证码'
     }
     return 'timeout'
 }
 
 function Invoke-Down {
     $proc = Get-ZjuProc
-    if (-not $proc) { Write-Host '[down] zju-connect 未在运行'; return }
     $runner = Get-RunnerProc
-    try {
-        # 先停内核，runner 检测到内核退出会自行收尾
-        $proc | Stop-Process -Force
-        if ($runner) { $runner | Stop-Process -Force -ErrorAction SilentlyContinue }
-        Write-Ok 'zju-connect 已停止'
-    } catch {
-        # TUN 隧道以管理员权限运行，非提权会话停不掉：提权 taskkill（一次 UAC）
-        Write-Host '[down] 隧道以管理员权限运行，请求提权停止（UAC）...'
-        $log = Join-Path $env:TEMP 'zju-stop.log'
-        Invoke-ElevatedScript -body 'taskkill /f /im zju-connect.exe & taskkill /f /im powershell.exe /fi "WINDOWTITLE eq zju-runner*"' -logFile $log | Out-Null
-        if (Get-ZjuProc) { Write-Warn2 '停止未生效——请手动结束 zju-connect.exe 后重试' }
-        else { Write-Ok 'zju-connect 已停止（提权）' }
+    if (-not $proc -and -not $runner) {
+        Write-Host '[down] zju-connect 未在运行'
+    } else {
+        try {
+            # 先停内核，runner 检测到内核退出会自行收尾
+            if ($proc) { $proc | Stop-Process -Force }
+            if ($runner) { $runner | Stop-Process -Force -ErrorAction SilentlyContinue }
+            Write-Ok 'zju-connect 已停止'
+        } catch {
+            # TUN 隧道以管理员权限运行，非提权会话停不掉：提权 taskkill（一次 UAC）
+            Write-Host '[down] 隧道以管理员权限运行，请求提权停止（UAC）...'
+            $log = Join-Path $env:TEMP 'zju-stop.log'
+            Invoke-ElevatedScript -body 'taskkill /f /im zju-connect.exe & taskkill /f /im powershell.exe /fi "WINDOWTITLE eq zju-runner*"' -logFile $log | Out-Null
+            if (Get-ZjuProc) { Write-Warn2 '停止未生效——请手动结束 zju-connect.exe 后重试' }
+            else { Write-Ok 'zju-connect 已停止（提权）' }
+        }
     }
-    Remove-Item -LiteralPath $statusPath -Force -ErrorAction SilentlyContinue
+    # 无论此刻有没有进程都要清：残留的验证码会在下次开机被 runner 重放，
+    # 旧的 kernel-cmd.txt 还可能带着上一版写进去的明文密码。
+    foreach ($f in @($statusPath, $inboxPath, (Join-Path $logsDir 'kernel-cmd.txt'))) {
+        Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+    }
+    Get-ChildItem -LiteralPath $logsDir -Filter '*.exec.cmd' -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
 function Invoke-Doctor {
     # 版本号必须经模块函数取（$script:ToolVersion 在脚本作用域不可见，直接引用恒为空）
     Write-Host ('=== zju-ssh doctor v' + (Get-ToolVersion) + ' ===')
+    # 硬失败（安装/配置坏了，需要人动手）才影响退出码；[!] 是状态提示，不算失败。
+    # 这样 doctor 可以直接当健康门用（CI、开机自检、组员截图报障）。
+    $script:doctorFail = $false
     $cfg = Get-Cfg
     $t = Resolve-Targets
     if ($cfg) { Write-Ok ("配置: " + $(if (Test-Path $cfgLocal) { $cfgLocal } else { $cfgTool }) + "  模式: " + $cfg.mode + "  schema: v" + $cfg.schemaVersion) }
-    else { Write-Err2 '未初始化——运行 init（使用内置默认值亦可，但建议 init）' }
+    else { Write-Err2 '未初始化——运行 init（使用内置默认值亦可，但建议 init）'; $script:doctorFail = $true }
     if ($cfg -and $cfg.vpnUser) { Write-Ok ("校外通道账号: " + $cfg.vpnUser) } else { Write-Warn2 '未配置上网账号——校外隧道不可用（校内不受影响）' }
     if ($t.Host) { Write-Ok ("工作站目标: " + $t.Host + ":" + $t.Port + "  ssh 别名: " + $t.Alias) }
-    else { Write-Warn2 '未配置工作站地址（init 时用 -SshHost 填写，或在 GUI 高级区填写）' }
+    else { Write-Warn2 '未配置工作站地址（init 时用 -SshHost 填写，或在 GUI 高级区填写）'; $script:doctorFail = $true }
     if ($cfg -and $cfg.mode -eq 'socks') { Write-Host ('[' + $(if (Test-Path $sshPipe) {'✓'} else {'✗'}) + '] bin\sshpipe.exe') }
     if ($cfg -and (Test-Path $zc)) {
         $repo = Get-CfgValue -Cfg $cfg -Key 'zjuRepo'
@@ -576,13 +655,17 @@ function Invoke-Doctor {
             else { Write-Ok 'zju-connect stable 通道（手动放入的 bin\ 内核，版本未知）' }
         }
     }
-    Write-Host ('[' + $(if (Test-Path $zc) {'✓'} else {'✗'}) + '] bin\zju-connect.exe')
+    $zcOk = Test-Path $zc
+    if (-not $zcOk) { $script:doctorFail = $true }
+    Write-Host ('[' + $(if ($zcOk) {'✓'} else {'✗'}) + '] bin\zju-connect.exe')
     # TUN 模式依赖 wintun.dll；缺失时认证能过但建不起网卡（"Error loading wintun.dll"）
     if ($cfg -and $cfg.mode -eq 'tun') {
         $wintunOk = Test-Path (Join-Path $bin 'wintun.dll')
+        if (-not $wintunOk) { $script:doctorFail = $true }
         Write-Host ('[' + $(if ($wintunOk) {'✓'} else {'✗'}) + '] bin\wintun.dll（TUN 驱动）' + $(if ($wintunOk) { '' } else { ' —— 缺失！重跑 init 或「一键连接」会自动补装' }))
     }
     $state = if ($t.Host) { Get-ConnectionState -SshHost $t.Host -SshPort $t.Port } else { 'unset' }
+    if ($state -eq 'off') { $script:doctorFail = $true }
     $stateText = switch ($state) {
         'zju'   { '✓ 直连 ' + $t.Host + ':' + $t.Port + '（校内网络）' }
         'tunnel'   { '! 校外隧道运行中（SOCKS）' }
@@ -597,7 +680,9 @@ function Invoke-Doctor {
         Write-Host ('[' + $(if ($taskOk) {'✓'} else {'!'}) + '] 开机自启计划任务 ' + $(if ($taskOk) {'已注册'} else {'未注册（可选功能：注册后开机自动建隧道；不注册也能一键连接，届时 UAC 授权）'}))
     }
     $cfgText = if (Test-Path $sshConfigPath) { Get-Content $sshConfigPath -Raw } else { '' }
-    Write-Host ('[' + $(if ($cfgText -and $cfgText.Contains($mBegin)) {'✓'} else {'✗'}) + '] ~/.ssh/config 含 zju 配置块')
+    $blockOk = [bool]($cfgText -and $cfgText.Contains($mBegin))
+    if (-not $blockOk) { $script:doctorFail = $true }
+    Write-Host ('[' + $(if ($blockOk) {'✓'} else {'✗'}) + '] ~/.ssh/config 含 zju 配置块')
     if ($cfg -and $cfg.mode -eq 'socks') {
         Write-Host '[i] socks 模式请使用 Git Bash 的 ssh（Windows 自带 ssh.exe 的 ProxyCommand 有断流 bug）'
     } else {
@@ -605,6 +690,7 @@ function Invoke-Doctor {
     }
     Write-Host ''
     Write-Host ("端到端自测:  ssh " + $t.Alias + ' "whoami && hostname"')
+    return (-not $script:doctorFail)
 }
 
 function Invoke-Connect($h, $p) {
@@ -629,11 +715,15 @@ function Invoke-InstallTask {
     # 计划任务也走 runner（而非直接拉内核）：这样开机自启的隧道同样支持验证码输入
     New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
     $kernelCmd = Join-Path $logsDir 'kernel-cmd.txt'
-    Set-Content -Path $kernelCmd -Value ('"' + $zc + '" ' + ((Get-ZcArgs $true) -join ' ')) -Encoding ASCII
+    # 只写占位符：runner 以当前用户身份解 DPAPI 配置后注入 ZJU_PW，磁盘上不再有明文密码
+    Set-Content -Path $kernelCmd -Value ('@echo off' + "`r`n" + (Get-ZcCommandLine $true -Redact)) -Encoding Default
     $runner = Join-Path $toolDir 'zju-runner.ps1'
-    $inner = 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $runner + '"' `
-        + ' -RunCmd "' + $kernelCmd + '" -Log "' + (Join-Path $logsDir 'zju-tun.log') + '"' `
-        + ' -Inbox "' + $inboxPath + '" -Status "' + $statusPath + '" -Mode tun'
+    $inner = 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + (ConvertTo-CmdArg $runner) `
+        + ' -RunCmd ' + (ConvertTo-CmdArg $kernelCmd) `
+        + ' -Log ' + (ConvertTo-CmdArg (Join-Path $logsDir 'zju-tun.log')) `
+        + ' -Inbox ' + (ConvertTo-CmdArg $inboxPath) `
+        + ' -Status ' + (ConvertTo-CmdArg $statusPath) `
+        + ' -Mode tun -ConfigPath ' + (ConvertTo-CmdArg $cfgLocal) + ' -SecretEnv ZJU_PW'
     # schtasks /tr 内层引号需转义；整条命令作为 /tr 的值
     $tr = $inner -replace '"', '\"'
     $body = 'schtasks /create /tn ' + $taskName + ' /tr "' + $tr + '" /sc onlogon /rl highest /f'
@@ -647,6 +737,8 @@ function Invoke-InstallTask {
 function Invoke-UninstallTask {
     $log = Join-Path $env:TEMP 'zju-task-uninstall.log'
     $out = Invoke-ElevatedScript -body ('schtasks /delete /tn ' + $taskName + ' /f') -logFile $log
+    # 任务删了，内核命令行文件也没用了；留着只会多一份带密码的副本（老版本里是明文）
+    Remove-Item -LiteralPath (Join-Path $logsDir 'kernel-cmd.txt') -Force -ErrorAction SilentlyContinue
     if ($out -match '成功') { Write-Ok '开机自启任务已移除' } else { Write-Host ('[uninstall-task] ' + $out.Trim()) }
 }
 
@@ -654,7 +746,7 @@ switch ($Cmd.ToLowerInvariant()) {
     'init'           { Invoke-Init }
     'up'             { Invoke-Up }
     'down'           { Invoke-Down }
-    'doctor'         { Invoke-Doctor }
+    'doctor'         { if (-not (Invoke-Doctor)) { exit 1 } }
     'connect'        { if (-not $Arg1 -or -not $Arg2) { Write-Err2 'connect 需要 <host> <port>'; exit 2 }; Invoke-Connect $Arg1 $Arg2 }
     'code'           { Invoke-SubmitCode $Arg1 }
     'install-task'   { Invoke-InstallTask }

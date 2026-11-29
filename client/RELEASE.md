@@ -15,7 +15,7 @@
 本地过门：
 
 ```powershell
-powershell -NoProfile -File release\release-gate.ps1 -ReleaseTag v1.3.0
+powershell -NoProfile -File release\release-gate.ps1 -ReleaseTag v<新版本>
 ```
 
 ## 隐私门扫什么
@@ -66,7 +66,7 @@ powershell -NoProfile -File release\package.ps1     # 产物在 dist/（已 giti
 git branch archive/private-history main      # 备份私有历史（仅本地）
 git checkout --orphan public-main
 git add -A && git commit -m "zju-ssh vX.Y.Z 初始公开版本"
-git tag -d v1.0.0 v1.3.0 2>/dev/null; git tag vX.Y.Z
+git tag -d <旧tag> 2>/dev/null; git tag vX.Y.Z
 git branch -D main && git branch -m public-main main
 git remote add origin https://github.com/<owner>/zju-ssh.git
 git push -u origin main && git push origin vX.Y.Z

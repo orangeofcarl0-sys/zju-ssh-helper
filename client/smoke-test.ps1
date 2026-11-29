@@ -31,10 +31,25 @@ foreach ($f in @('zju-ssh.ps1', 'zju-ssh-gui.ps1', 'zju-common.psm1')) {
     }
 }
 
+# 0b. GUI XAML 必须真的能被 WPF 解析：样式 TargetType 写错 / 控件改名都会在
+#     XamlReader.Load 抛异常，而 GUI 是隐藏启动，用户看不到任何报错。
+#     必须 -Sta（WPF 要求）；-CheckXaml 在 ShowDialog 之前就退出。
+$guiCheck = & powershell -NoProfile -Sta -ExecutionPolicy Bypass -File (Join-Path $toolDir 'zju-ssh-gui.ps1') -CheckXaml 2>&1
+Check 'GUI XAML 可解析（含 PasswordBox 样式与控件名）' (($LASTEXITCODE -eq 0) -and (($guiCheck -join "`n") -match 'XAML OK'))
+
 # 1. 共享模块
 $moduleOk = $true
 try { Test-TcpPort -h '127.0.0.1' -p 1 -ms 80 | Out-Null } catch { $moduleOk = $false }
 Check '共享模块加载并可调用' $moduleOk
+
+# 1b. 命令行引号（CommandLineToArgvW 规则）：所有落盘 .cmd 和传给子进程的参数都必须过这里
+Check '引号：普通参数不加引号' ((ConvertTo-CmdArg 'plain') -eq 'plain')
+Check '引号：含空格加引号' ((ConvertTo-CmdArg 'C:\Program Files\x') -eq '"C:\Program Files\x"')
+Check '引号：空串变 ""' ((ConvertTo-CmdArg '') -eq '""')
+Check '引号：内部引号转义' ((ConvertTo-CmdArg 'a"b') -eq '"a\"b"')
+Check '引号：需要引号时尾部反斜杠加倍' ((ConvertTo-CmdArg 'C:\my dir\') -eq '"C:\my dir\\"')
+Check '引号：无需引号时保持原样' ((ConvertTo-CmdArg 'C:\dir\') -eq 'C:\dir\')
+Check '引号：cmd 元字符即使无空格也加引号' ((ConvertTo-CmdArg 'a&b') -eq '"a&b"')
 
 # 2-5. 沙箱内执行：init（编译+写配置）→ 产物与配置断言
 $oldUP = $env:USERPROFILE
@@ -53,6 +68,9 @@ try {
     $smokeUserOk = $false
     if ($cfg) { $smokeUserOk = ([string]$cfg.sshUser -eq 'smoke') }
     Check '沙箱 config.sshUser = smoke' $smokeUserOk
+    $portOk = $false
+    if ($cfg) { $portOk = ([int]$cfg.zjuPort -eq 443) -and (-not ($cfg.PSObject.Properties.Name -contains 'port')) }
+    Check '沙箱 config 用 zjuPort 且无遗留 port 键' $portOk
     $cfgText = if (Test-Path (Join-Path $sandbox '.ssh\config')) { Get-Content (Join-Path $sandbox '.ssh\config') -Raw } else { '' }
     Check '沙箱 ssh 配置含 zju 标记块' ($cfgText -and $cfgText.Contains('# >>> zju-ssh >>>'))
 } finally {
@@ -107,6 +125,23 @@ Remove-Item $tmpChal -Force -ErrorAction SilentlyContinue
 Check 'CLI 直链未被拼成 github.com/github.com' ($cliText -notmatch 'https://github\.com/''\s*\+\s*"github\.com/')
 Check 'sh 直链未被拼成 github.com/github.com' ($shText2 -notmatch '\$\{BASE\}github\.com/')
 
+# 6c. 2026-11 止血回归：密码不落盘 / 脚本名 / 就绪判定 / 单实例 / doctor 退出码
+$pipeText = [System.IO.File]::ReadAllText((Join-Path $toolDir 'sshpipe.cs'))
+$runnerText = [System.IO.File]::ReadAllText((Join-Path $toolDir 'zju-runner.ps1'))
+Check 'sshpipe 自动拉起 zju-ssh.ps1（不再指向 campus-ssh.ps1）' `
+    (($pipeText -match 'zju-ssh\.ps1') -and ($pipeText -notmatch 'campus-ssh\.ps1'))
+Check 'runner 从 DPAPI 配置取密码并注入子进程环境' `
+    (($runnerText -match '\$ConfigPath') -and ($runnerText -match 'EnvironmentVariables'))
+Check '内核命令行落盘只用占位符（不含明文密码变量）' `
+    (($cliText -match '-Redact') -and ($cliText -notmatch "'-password',\s*\`$cfg\.vpnPassword"))
+Check 'runner 命令行用统一引号构建' ($cliText -match 'ConvertTo-CmdArgLine')
+Check 'up 有单实例互斥' (($cliText -match 'Enter-ZjuMutex') -and ($modText -match 'function Enter-ZjuMutex'))
+Check '就绪判定要求本次启动之后的日志' ($cliText -match '\$script:runStartedAt')
+Check 'down 清理验证码收件箱与 kernel-cmd' `
+    ($cliText -match '\$inboxPath,\s*\(Join-Path \$logsDir ''kernel-cmd\.txt''\)')
+Check 'doctor 统计硬失败并返回布尔' `
+    (($cliText -match '\$script:doctorFail = \$false') -and ($cliText -match "'doctor'\s*\{\s*if \(-not \(Invoke-Doctor\)\)"))
+
 # 7. 直连探测（结果依赖所处网络，仅展示）
 # 注：-p 必须先落变量——命令模式下 -p [int](...) 不求值，绑定失败会让整个检查项静默消失
 $probeHost = Get-CfgValue -Cfg $cfg -Key 'sshHost'
@@ -115,9 +150,27 @@ $direct = $false
 if ($probeHost) { $direct = Test-TcpPort -h $probeHost -p $probePort -ms 600 }
 Check '直连工作站端口（校外环境预期失败，仅展示）' $direct $false
 
-# 8. doctor 子进程退出码（真实环境）
-$out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $toolDir 'zju-ssh.ps1') doctor 2>&1
-Check 'doctor 退出码为 0' ($LASTEXITCODE -eq 0)
+# 8. doctor 子进程退出码
+# 退出码现在是健康门：0=安装完整且当前可用，1=有硬失败（无配置/无内核/无 wintun/无 ssh 配置块/连不通）。
+# 真实环境的连通性取决于所处网络，所以这里只断言"返回了确定值"，不强制 0。
+$docOut = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $toolDir 'zju-ssh.ps1') doctor 2>&1 | Out-String)
+Check 'doctor 输出含版本头' ($docOut -match 'zju-ssh doctor v')
+Check 'doctor 返回确定退出码（0/1，可当健康门）' (($LASTEXITCODE -eq 0) -or ($LASTEXITCODE -eq 1))
+
+# 8b. 未配置环境必须返回 1（在空沙箱里跑，验证"缺配置=硬失败"而不是继续 exit 0）
+$oldUP2 = $env:USERPROFILE; $oldLA2 = $env:LOCALAPPDATA
+$emptyHome = Join-Path $env:TEMP ('zju-ssh-empty-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $emptyHome | Out-Null
+try {
+    $env:USERPROFILE = $emptyHome
+    $env:LOCALAPPDATA = $emptyHome
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $toolDir 'zju-ssh.ps1') doctor 2>&1 | Out-Null
+    Check 'doctor 在未配置环境返回 1' ($LASTEXITCODE -eq 1)
+} finally {
+    $env:USERPROFILE = $oldUP2
+    $env:LOCALAPPDATA = $oldLA2
+    Remove-Item $emptyHome -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 Write-Host ''
 Write-Host ("=== 冒烟结果: 失败 {0} 项（另有 {1} 项环境相关警告）===" -f $script:fail, $script:warn)

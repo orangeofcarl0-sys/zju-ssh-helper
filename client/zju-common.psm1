@@ -1,7 +1,7 @@
 ﻿# zju-common.psm1 — ZJU SSH 工具共享库（CLI / GUI 共用）
 # 提供：TCP 探测、连接状态判定、配置读写（密码 DPAPI 加密）、统一输出。
-# schemaVersion=2：工作站地址/端口/别名/RVPN 服务器等全部可配，缺失字段回落默认值，
-# 因此 v1 老配置无需迁移即可用。
+# schemaVersion=3：工作站地址/端口/别名/RVPN 服务器等全部可配，缺失字段回落默认值，
+# 因此 v1/v2 老配置无需手动迁移即可用。
 
 $script:ToolVersion = '1.5.1'
 
@@ -47,6 +47,60 @@ function Test-TcpPort {
 }
 
 function Test-SocksReady { Test-TcpPort -h $script:SocksHost -p $script:SocksPort -ms 250 }
+
+# ---- 命令行引号（CommandLineToArgvW 规则）----
+# 为什么需要：PowerShell 5.1 把 -ArgumentList 数组用空格直接拼起来，参数含空格/引号/`&`
+# 时会被拆错或当成 cmd 元字符。所有要落进 .cmd 或传给子进程的参数都必须先过这里。
+function ConvertTo-CmdArg {
+    param([AllowNull()][string]$Value)
+    if ($null -eq $Value -or $Value -eq '') { return '""' }
+    # cmd 元字符即使没有空格也必须加引号：a&b 不加引号会被 cmd 当成两条命令。
+    # 注：% 不在此列——cmd 的变量展开发生在引号解析之后，引号挡不住，只能靠占位符约定。
+    if ($Value -notmatch '[\s"&|<>^()]') { return $Value }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    $bs = 0
+    foreach ($ch in $Value.ToCharArray()) {
+        if ($ch -eq '\') { $bs++; continue }
+        if ($ch -eq '"') {
+            [void]$sb.Append([char]'\', ($bs * 2) + 1)
+            [void]$sb.Append('"')
+            $bs = 0
+            continue
+        }
+        if ($bs -gt 0) { [void]$sb.Append([char]'\', $bs); $bs = 0 }
+        [void]$sb.Append($ch)
+    }
+    if ($bs -gt 0) { [void]$sb.Append([char]'\', $bs * 2) }
+    [void]$sb.Append('"')
+    return $sb.ToString()
+}
+
+function ConvertTo-CmdArgLine {
+    param([string[]]$ArgumentList)
+    return (($ArgumentList | ForEach-Object { ConvertTo-CmdArg $_ }) -join ' ')
+}
+
+# ---- 单实例互斥 ----
+# 只包住「检查→启动」这段临界区（秒级），隧道长期存活仍由 Get-RunnerProc 判断。
+# Local\ 命名空间 = 当前登录会话，提权后的 runner 与会话内 CLI/GUI 同会话，互斥有效。
+function Enter-ZjuMutex {
+    param([string]$Name = 'Local\ZJU-SSH-UP', [int]$TimeoutMs = 0)
+    $m = New-Object System.Threading.Mutex($false, $Name)
+    $ok = $false
+    try { $ok = $m.WaitOne($TimeoutMs) }
+    catch [System.Threading.AbandonedMutexException] { $ok = $true }   # 上一个持有者被强杀，锁归我们
+    if ($ok) { return $m }
+    $m.Dispose()
+    return $null
+}
+
+function Exit-ZjuMutex {
+    param($Mutex)
+    if (-not $Mutex) { return }
+    try { $Mutex.ReleaseMutex() } catch { }
+    try { $Mutex.Dispose() } catch { }
+}
 
 function Get-ZjuProc { Get-Process zju-connect -ErrorAction SilentlyContinue }
 
@@ -166,6 +220,12 @@ function Get-ToolConfig {
     param([string]$LocalPath, [string]$ToolPath)
     $p = if (Test-Path $LocalPath) { $LocalPath } elseif (Test-Path $ToolPath) { $ToolPath } else { return $null }
     try { $o = Get-Content $p -Raw | ConvertFrom-Json } catch { return $null }
+    # 迁移：老版本 init 把 RVPN 端口写成 port（正确键是 zjuPort）。必须在默认值注入之前映射，
+    # 否则 zjuPort 会被默认 443 占位，port 里的自定义值永久丢失。
+    if (($o.PSObject.Properties.Name -contains 'port') -and
+        ((-not ($o.PSObject.Properties.Name -contains 'zjuPort')) -or [string]$o.zjuPort -eq '')) {
+        $o | Add-Member -NotePropertyName zjuPort -NotePropertyValue ([string]$o.port) -Force
+    }
     # 迁移：补齐 v2 可配字段（缺失回落默认），并把 schema 升到当前版本
     foreach ($k in @($script:Defaults.Keys)) {
         if (-not ($o.PSObject.Properties.Name -contains $k) -or $null -eq $o.$k -or [string]$o.$k -eq '') {

@@ -1,7 +1,11 @@
 ﻿# zju-ssh-gui.ps1 — ZJU SSH 助手 v3（WPF 深色界面，设计语言参考 Clash Verge / WireGuard / ZJU-Connect）
-# 系统自带 WPF（PresentationFramework），零外部依赖。双击"启动设置界面.bat"打开。
+# 系统自带 WPF（PresentationFramework），零外部依赖。双击 Start-GUI.bat 打开。
 # 日常连接不需要本窗口：任何网络下 ssh zju 即可。
 # 所有操作调用同目录 zju-ssh.ps1（重逻辑已测试）；子进程输出落文件 + DispatcherTimer 轮询回显，UI 不冻结。
+
+# -CheckXaml：只解析 XAML 并验证控件名，然后退出。冒烟测试用它兜住
+# "样式 TargetType 写错/控件改名" 这类错误——GUI 是隐藏启动的，解析失败用户看不到任何提示。
+param([switch]$CheckXaml)
 
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
@@ -14,7 +18,6 @@ Import-Module (Join-Path $toolDir 'zju-common.psm1') -Force -DisableNameChecking
 $mainPs1 = Join-Path $toolDir 'zju-ssh.ps1'
 $cfgLocal = Join-Path $env:LOCALAPPDATA 'zju-ssh\config.json'
 $cfgTool = Join-Path $toolDir 'config.json'
-$taskTun = 'ZJUSSH-Tunnel'
 
 $cfg0 = Get-ToolConfig -LocalPath $cfgLocal -ToolPath $cfgTool
 $script:theme = Get-CfgValue -Cfg $cfg0 -Key 'theme'
@@ -60,6 +63,17 @@ $xaml = @'
       <Setter Property="Padding" Value="8,5"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="CaretBrush" Value="{StaticResource TextMain}"/>
+    </Style>
+    <!-- 密码框必须单独一个样式：Inp 的 TargetType=TextBox，套到 PasswordBox 会在
+         XamlReader.Load 时抛异常。这里只放 Control 级、PasswordBox 确定有的属性。 -->
+    <Style x:Key="InpPwd" TargetType="PasswordBox">
+      <Setter Property="Background" Value="{StaticResource InputBg}"/>
+      <Setter Property="Foreground" Value="{StaticResource TextMain}"/>
+      <Setter Property="BorderBrush" Value="#3A3A50"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Padding" Value="8,5"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
     <Style x:Key="AccBtn" TargetType="Button">
       <Setter Property="Background" Value="{StaticResource Accent}"/>
@@ -380,7 +394,7 @@ $xaml = @'
               </StackPanel>
               <StackPanel Grid.Row="4" Grid.Column="2">
                 <TextBlock Style="{StaticResource Lbl}" Text="上网密码"/>
-                <TextBox x:Name="tVpnPass" Style="{StaticResource Inp}"/>
+                <PasswordBox x:Name="tVpnPass" Style="{StaticResource InpPwd}"/>
               </StackPanel>
               <StackPanel Grid.Row="6" Grid.Column="0" Orientation="Horizontal">
                 <CheckBox x:Name="tglAuto" Style="{StaticResource Switch}" Content="开机自动启动校外隧道（TUN）"/>
@@ -439,11 +453,14 @@ foreach ($n in @('dot','pillText','heroStatus','heroSub','prog','btnConnect','tS
 $ui.btnTheme.Content = if ($script:theme -eq 'dark') { '☀' } else { '🌙' }
 $ui.verText.Text = 'v' + (Get-ToolVersion)
 
+# 到这里 XML/样式/FindName 都已验证过，可以安全退出（不读配置、不起计时器、不 ShowDialog）
+if ($CheckXaml) { Write-Output 'XAML OK'; exit 0 }
+
 $cfg = Get-ToolConfig -LocalPath $cfgLocal -ToolPath $cfgTool
 if ($cfg) {
     $ui.tSshUser.Text = [string]$cfg.sshUser
     $ui.tVpnUser.Text = [string]$cfg.vpnUser
-    $ui.tVpnPass.Text = [string]$cfg.vpnPassword
+    $ui.tVpnPass.Password = [string]$cfg.vpnPassword
     $ui.tSshHost.Text = [string]$cfg.sshHost
     $ui.tSshPort.Text = [string]$cfg.sshPort
     $ui.tAlias.Text = [string]$cfg.hostAlias
@@ -493,7 +510,10 @@ function Set-Status([string]$color, [string]$pill, [string]$hero, [string]$sub) 
 }
 
 function Set-Busy([bool]$b, [string]$why) {
-    foreach ($c in @($ui.btnApply, $ui.btnKey, $ui.btnDoctor, $ui.btnConnect, $ui.btnDown, $ui.tglAuto)) { $c.IsEnabled = -not $b }
+    foreach ($c in @($ui.btnApply, $ui.btnKey, $ui.btnDoctor, $ui.btnConnect, $ui.tglAuto)) { $c.IsEnabled = -not $b }
+    # 「停止校外隧道」始终可点：up 卡在 UAC 或验证码等待时，这是唯一的出路
+    # （Start-Tool -AllowWhileBusy 会先杀掉等待中的 up，再执行 down）。
+    $ui.btnDown.IsEnabled = $true
     if ($b) { $ui.prog.Visibility = 'Visible'; Set-Status 'Goldenrod' "正在$why…" "正在$why…" $null }
     else { $ui.prog.Visibility = 'Collapsed'; Update-StatusQuiet }
 }
@@ -633,8 +653,16 @@ $timer.Add_Tick({
     }
 })
 
-function Start-Tool([string]$argline, [string]$title, [bool]$copyOnDone) {
-    if ($script:proc) { Append-Log '已有任务在运行，请稍候…'; return }
+function Start-Tool([string]$argline, [string]$title, [bool]$copyOnDone, [switch]$AllowWhileBusy) {
+    if ($script:proc) {
+        if (-not $AllowWhileBusy) { Append-Log '已有任务在运行，请稍候…'; return }
+        # 取消语义：up 可能正卡在 UAC 或验证码上永远不返回，先杀掉它，再让 down 去清内核/runner。
+        try { if (-not $script:proc.HasExited) { $script:proc.Kill() } } catch { }
+        try { $script:proc.Dispose() } catch { }
+        $script:proc = $null
+        Set-Busy $false ''
+        Append-Log '（已取消上一次等待中的任务；若 UAC 弹窗仍在，请点“否”）'
+    }
     $script:runLog.Clear()
     $script:copyOnDone = $copyOnDone
     $script:outF = [System.IO.Path]::GetTempFileName()
@@ -659,7 +687,7 @@ $ui.btnApply.Add_Click({
     if (-not $u) { [void][System.Windows.MessageBox]::Show('请填写 ZJU SSH 账户名', '提示'); return }
     $m = if ($ui.cmoMode.SelectedIndex -eq 1) { 'socks' } else { 'tun' }
     $v = $ui.tVpnUser.Text.Trim()
-    $p = $ui.tVpnPass.Text
+    $p = $ui.tVpnPass.Password
     $escQ = { param($s) ('"' + ($s -replace '"', '\"') + '"') }
     $hh = $ui.tSshHost.Text.Trim()
     if (-not $hh) { [void][System.Windows.Forms.MessageBox]::Show('请填写工作站地址（设置页第一行）', '提示'); return }
@@ -682,7 +710,7 @@ $ui.btnApply.Add_Click({
 })
 
 $ui.btnDoctor.Add_Click({ Start-Tool 'doctor' '自检' $true })
-$ui.btnDown.Add_Click({ Start-Tool 'down' '停止隧道' $false })
+$ui.btnDown.Add_Click({ Start-Tool 'down' '停止隧道' $false -AllowWhileBusy })
 
 # 二次认证口令：直接写"收件箱"（由 runner 转发给内核 stdin）。
 # 不能走 Start-Tool 子进程——up 正在运行时 GUI 有"已有任务在运行"互斥，

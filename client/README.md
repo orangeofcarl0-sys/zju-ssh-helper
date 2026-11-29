@@ -37,12 +37,12 @@
 下载后建议校验完整性（哈希见 release 资产 `SHA256SUMS.txt`）：
 
 ```powershell
-# Windows
-certutil -hashfile zju-ssh-v1.3.0-windows.zip SHA256
+# Windows（把 <版本> 换成实际 tag，如 1.5.1）
+certutil -hashfile zju-ssh-v<版本>-windows.zip SHA256
 ```
 ```bash
 # macOS / Linux（与 SHA256SUMS.txt 对照，或 shasum -a 256 -c SHA256SUMS.txt）
-shasum -a 256 zju-ssh-v1.3.0-macos.zip
+shasum -a 256 zju-ssh-v<版本>-macos.zip
 ```
 
 标有 *Pre-release* 的版本供组内试用，验证通过后由维护者转正（Latest）。

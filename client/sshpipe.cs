@@ -1,7 +1,7 @@
 ﻿// sshpipe.cs — Campus 便携 SSH 通道助手（无第三方依赖，init 时用 .NET Framework 自带 csc 编译）
 // 用法: sshpipe auto|direct|socks <host> <port>
 //   auto  : 先直连（800ms 超时，校园网场景，近零开销）；失败则走本地 SOCKS5（zju-connect
-//           127.0.0.1:1080，校外场景）；SOCKS 未开则自动调用 campus-ssh.ps1 up 拉起并等待就绪。
+//           127.0.0.1:1080，校外场景）；SOCKS 未开则自动调用 zju-ssh.ps1 up 拉起并等待就绪。
 //   direct: 仅直连。  socks: 仅 SOCKS5（不自动拉起）。
 // 注意: stdout 是 ssh 的数据通道，一切诊断只写 stderr。
 using System;
@@ -16,7 +16,9 @@ static class SshPipe {
     // 诊断日志开关：设置环境变量 Campus_SSHPIPE_DEBUG=1 时输出逐块调试信息，默认静默
     static bool Dbg { get { return Environment.GetEnvironmentVariable("Campus_SSHPIPE_DEBUG") == "1"; } }
     const int  DirectTimeoutMs = 800;
-    const int  SocksPollMs     = 60000;
+    // up 本身等 90s，认证挑战（图形码/短信）还会顺延到 300s；这里必须大于它，
+    // 否则 ssh 侧先超时退出，用户看到的却是"隧道没起来"。
+    const int  SocksPollMs     = 300000;
     const string SocksHost     = "127.0.0.1";
     const int    SocksPort     = 1080;
 
@@ -69,9 +71,9 @@ static class SshPipe {
 
     static void EnsureSocks(bool ensureRunning) {
         if (SocksOpen()) return;
-        if (!ensureRunning) throw new IOException("SOCKS5 " + SocksHost + ":" + SocksPort + " 未运行（先执行: campus-ssh up）");
+        if (!ensureRunning) throw new IOException("SOCKS5 " + SocksHost + ":" + SocksPort + " 未运行（先执行: zju-ssh up）");
         string toolDir = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
-        string ps1 = Path.Combine(toolDir, "campus-ssh.ps1");
+        string ps1 = Path.Combine(toolDir, "zju-ssh.ps1");
         if (!File.Exists(ps1)) throw new IOException("找不到 " + ps1);
         Console.Error.WriteLine("sshpipe: 当前为校外网络，正在启动 zju-connect 隧道（约需 10-30 秒，首次可能更久）...");
         ProcessStartInfo psi = new ProcessStartInfo();
@@ -85,7 +87,7 @@ static class SshPipe {
             if (SocksOpen()) { if (Dbg) Console.Error.WriteLine("sshpipe: tunnel ready"); return; }
             Thread.Sleep(1000);
         }
-        throw new IOException("等待 SOCKS5 超时：请运行 campus-ssh doctor，或查看 logs\\zju-err.log");
+        throw new IOException("等待 SOCKS5 超时：请运行 zju-ssh doctor，或查看 logs\\zju-err.log");
     }
 
     static TcpClient Socks(string host, int port, bool ensureRunning) {
