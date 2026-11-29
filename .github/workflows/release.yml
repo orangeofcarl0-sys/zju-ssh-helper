@@ -14,12 +14,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: 发布监测门（质量门 + 隐私门 + 冒烟）
         shell: powershell
+        working-directory: client
         run: .\release\release-gate.ps1 -ReleaseTag $env:GITHUB_REF_NAME
       - name: 打包发布资产
         shell: powershell
+        working-directory: client
         run: .\release\package.ps1
       - name: 创建 GitHub prerelease
         shell: powershell
+        working-directory: client
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

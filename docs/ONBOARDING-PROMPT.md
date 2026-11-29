@@ -1,0 +1,219 @@
+# 接入 Prompt：交给组员的 agent 执行
+
+> 用法：管理员把下面 **§1 主 Prompt** 里的 `<占位符>` 换成实际值，
+> 整段复制给组员的 agent（Codex / ZCode / Claude Code 都行）。
+>
+> 组员不需要看懂每一行 —— agent 会按阶段执行、每步贴真实输出、失败就停。
+>
+> 配套：图解版手册 [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)。
+
+---
+
+## 0. 为什么用 prompt 而不是截图
+
+| | 截图 | 这份 prompt |
+|---|---|---|
+| 组员要做什么 | 照着图一步步点、敲 | 粘一次，agent 自己跑 |
+| 版本变了 | 图就过时了 | 输出不对会立刻暴露 |
+| 卡住时 | 回头看哪步点错了 | agent 会指出失败的那一步和原因 |
+| 管理员成本 | 每人都要讲一遍 | 改三个占位符发出去 |
+
+截图仍然有用 —— 但对**GUI 那两屏**有用（`docs/images/onboarding/`），
+对 "敲命令" 的部分反而是负担。
+
+---
+
+## 1. 主 Prompt（复制这一整段）
+
+```text
+你是本机（Windows 11）的接入助手。任务：把课题组工作站 labd 的 MCP 接好，并给出验收报告。
+
+════ 硬性约束（违反即停止）════
+1. 永远不要打印、复制、上传 lab_ed25519 私钥的内容。只允许引用它的路径。
+2. 不要覆盖已存在的 %USERPROFILE%\.ssh\lab_ed25519 或 .pub。若已存在，跳到阶段 3 并说明"复用现有密钥"。
+3. 写任何配置文件（config.toml / config.json / .mcp.json）之前，先备份为 <原名>.bak-<时间戳>，并在回答里说明改了什么。
+4. 不要提权、不要 sudo、不要改防火墙、不要动系统代理。本任务不需要。
+5. 每一步：先给命令，再执行，再贴真实输出。失败就停下来解释原因，不要猜测性重试。
+6. 不要把我没给你的路径、用户名、密钥"猜"出来。缺信息就问我。
+
+════ 环境常量 ════
+工作站地址      : 192.0.2.10
+SSH 端口        : 2222          （这是 WSL 的 sshd，不是 22）
+远端 labd 客户端 : /opt/lab/bin/labd-client
+主机 ed25519 指纹: SHA256:<HOST_FINGERPRINT>
+我的 Linux 用户名: <管理员填，例如 <LAB_USER>>
+lab_mcp.py 路径  : <管理员填，例如 F:/<WORKSPACE>/lab-orchestrator/lab-mcp/lab_mcp.py>
+我用的客户端     : <Codex / ZCode / Claude Code 三选一>
+
+════ 阶段 1：体检（只读，不通过就停）════
+依次执行并列表汇报：
+  py -3 --version
+  ssh -V
+  Test-NetConnection 192.0.2.10 -Port 2222 -InformationLevel Quiet
+判定：
+  - Python < 3.9   → 停，说明需要装 Python
+  - ssh 不存在      → 停，说明需要在"可选功能"里装 OpenSSH 客户端
+  - 端口测试 False  → 停，告诉我先连校园网或拨 RVPN 再重试
+三项都过 → 进入阶段 2。
+
+════ 阶段 2：密钥 ════
+先检查 %USERPROFILE%\.ssh\lab_ed25519 是否存在。
+  - 存在 → 跳到阶段 3（复用），并告诉我这把钥匙的指纹。
+  - 不存在 → 执行：
+      ssh-keygen -t ed25519 -a 100 -f "$env:USERPROFILE\.ssh\lab_ed25519" -C "$env:USERNAME@$env:COMPUTERNAME"
+    口令必须留空（直接回车两次）。原因：MCP 以 BatchMode 运行，无法响应口令提示。
+    然后执行 ssh-keygen -lf "$env:USERPROFILE\.ssh\lab_ed25519.pub"，把指纹原样贴给我，
+    并提醒我："把这个指纹通过另一个渠道（当面/语音）发给管理员核对。"
+
+════ 阶段 3：主机指纹核对（防中间人）════
+执行：
+  ssh-keyscan -p 2222 -t ed25519 192.0.2.10 2>$null | ssh-keygen -lf -
+把得到的指纹与"环境常量"里的比对：
+  - 不一致 → 立即停止。明确告诉我："主机指纹不符，可能是中间人，或工作站重装过。"
+             不要继续，不要 accept-new。
+  - 一致  → 执行下面这条，把主机公钥写进 known_hosts（这一步必须做，否则 MCP 会因
+             BatchMode 无法回答 host key 提问而失败）：
+      ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o StrictHostKeyChecking=accept-new <用户名>@192.0.2.10 "echo HOSTKEY_OK"
+
+════ 阶段 4：认证验证（两次，都必须带 BatchMode）════
+第一次（认证）：
+  ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes <用户名>@192.0.2.10 "echo LAB_OK; id"
+  期望：LAB_OK，以及 uid/gid/组信息里含 labusers。
+第二次（labd）：
+  ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes <用户名>@192.0.2.10 "/opt/lab/bin/labd-client --call hello '{}'"
+  期望：JSON 里 "ok": true 和你的 uid。
+失败对照：
+  Permission denied (publickey) → 公钥没装上，回到"交给管理员登记"这一步，不要自己乱试。
+  Host key verification failed  → 阶段 3 没做完。
+  Connection timed out          → 网络问题，回阶段 1。
+
+════ 阶段 5：确认 lab_mcp.py 版本 ════
+读取 lab_mcp.py，找到 SERVER_INFO 那一行。
+  - version 必须 >= 0.1.1。低于它的话，Windows 下会出现 tools/list 超时（GBK 编码问题），
+    停下来告诉我换新版，不要继续。
+  - 同时确认文件能被 py -3 执行：py -3 <lab_mcp.py 路径> --help 或直接运行后 Ctrl+C。
+
+════ 阶段 6：本地 stdio 自测（不依赖任何客户端）════
+在 PowerShell 里设置当前会话的环境变量：
+  $env:LAB_HOST='192.0.2.10'; $env:LAB_PORT='2222'; $env:LAB_USER='<用户名>'
+  $env:LAB_KEY="$env:USERPROFILE\.ssh\lab_ed25519"; $env:LAB_REMOTE_CLIENT='/opt/lab/bin/labd-client'
+然后：
+  '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | py -3 "<lab_mcp.py 路径>" | ConvertFrom-Json | ForEach-Object { $_.result.tools.name }
+  期望四行：lab_workstation / lab_plan / lab_job / lab_usage
+再：
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"lab_workstation","arguments":{}}}' | py -3 "<lab_mcp.py 路径>" | ConvertFrom-Json | ForEach-Object { ($_.result.content[0].text | ConvertFrom-Json).workers[0].id }
+  期望：<WORKSTATION>-labrunner
+注意：如果你（agent）是在 Git Bash 里跑这两条，MSYS 会篡改 LAB_REMOTE_CLIENT 的值，
+必须改用 PowerShell，或加 MSYS2_ENV_CONV_EXCL='*'。这条命令请在 PowerShell 里执行。
+
+════ 阶段 7：写客户端配置（按我的客户端选一个）════
+通用五个环境变量：
+  LAB_HOST=192.0.2.10
+  LAB_PORT=2222
+  LAB_USER=<用户名>
+  LAB_KEY=C:/Users/<本机用户名>/.ssh/lab_ed25519     ← 是路径，不是私钥内容
+  LAB_REMOTE_CLIENT=/opt/lab/bin/labd-client
+
+A) Codex：配置文件 %USERPROFILE%\.codex\config.toml，追加
+   [mcp_servers.lab]
+   enabled = true
+   command = "py"
+   args = ["-3", "<lab_mcp.py 路径，正斜杠>"]
+   cwd = "<lab_mcp.py 所在目录>"
+   [mcp_servers.lab.env]
+   ...五个变量...
+   写完后告诉我：还要在图形界面"设置 → 插件 → MCP 服务器"里能看到 lab，
+   或者新建对话让客户端重新加载。
+
+B) ZCode：%USERPROFILE%\.zcode\cli\config.json，合并进已有的 mcp.servers.lab（不要整文件覆盖）。
+C) Claude Code：项目根目录 .mcp.json，顶层键 mcpServers.lab。
+
+JSON 里反斜杠要写成 \\，TOML 里用正斜杠 /。写完打印改动摘要，不要打印整个文件。
+
+════ 阶段 8：验收报告（按这个格式给我）════
+| 检查项 | 结果 | 证据 |
+|---|---|---|
+| Python / ssh / 端口 | 通过/失败 | 版本号、True/False |
+| 密钥指纹 | SHA256:... | 你实际跑出来的 |
+| 主机指纹比对 | 一致/不一致 | 两边指纹 |
+| 裸 SSH | LAB_OK | uid=... |
+| labd hello | ok:true | uid=... |
+| MCP tools/list | 4 个工具 | 工具名 |
+| lab_workstation | <WORKSTATION>-labrunner | 实际返回 |
+| 客户端配置 | 已写入/待手动 | 文件路径 |
+
+最后给出：
+1. 我下一步该做什么（例如"重启客户端后新建对话，说：调用 lab_workstation"）。
+2. 任何你跳过或不确定的步骤（不要假装通过）。
+3. 如果全部通过，给一条提交冒烟作业的指令让我复制。
+```
+
+---
+
+## 2. 管理员发放时的三个替换
+
+| 占位符 | 换成 | 备注 |
+|---|---|---|
+| `<管理员填，例如 <LAB_USER>>` | 该组员的 Linux 用户名 | 不是 Windows 账户名 |
+| `<管理员填，例如 F:/...lab_mcp.py>` | 分发出去的 `lab_mcp.py` 绝对路径 | 建议统一用 `C:/Users/<他>/AppData/Local/lab-mcp/lab_mcp.py` |
+| `<Codex / ZCode / Claude Code 三选一>` | 他实际用的客户端 | 决定阶段 7 走哪个分支 |
+
+另外**口头或另发一条**给他主机指纹的前 8 位（`<HOST_FINGERPRINT>`），让他能独立核对 ——
+不要只依赖方案里的那串常量，那等于没核对。
+
+---
+
+## 3. 最短版（懒人用）
+
+如果对方不想看长 prompt，只发这一段也够：
+
+```text
+帮我接上课题组工作站的 MCP。工作站 192.0.2.10:2222，远端客户端
+/opt/lab/bin/labd-client，主机指纹应为 SHA256:<HOST_FINGERPRINT>。
+我的 Linux 用户名是 <用户名>，lab_mcp.py 在 <路径>，我用 <客户端>。
+
+要求：
+1. 先体检：py -3 --version、ssh -V、Test-NetConnection 192.0.2.10 -Port 2222 -InformationLevel Quiet
+2. 没有 ~/.ssh/lab_ed25519 就生成（空口令），有就复用；把指纹给我
+3. ssh-keyscan 核对主机指纹，不一致立即停止；一致再用 accept-new 写 known_hosts
+4. 两次验证：echo LAB_OK; id  和  labd-client --call hello '{}'，都要带 -o BatchMode=yes
+5. 确认 lab_mcp.py 版本 >= 0.1.1（低于会 tools/list 超时）
+6. 本地自测 tools/list 出四个工具、lab_workstation 出 <WORKSTATION>-labrunner
+7. 最后写客户端配置，并给我一张验收表：哪步通过、证据是什么、哪步没做
+
+红线：不许打印私钥内容；不许覆盖已有密钥；不许 sudo；失败就停，不要猜。
+```
+
+---
+
+## 4. 给 agent 的验收话术（第一次对话）
+
+配置完成后，让组员对客户端说：
+
+> 调用 `lab_workstation`，告诉我队列、执行器、GPU 和磁盘余量。
+
+成功标志：返回一张表，且右侧「来源」出现 `lab`。
+
+再跑冒烟作业：
+
+> 用 `lab_job` 提交一个 python 作业：`kind=python`，
+> `argv=["D:/ProgramData/anaconda3/python.exe","-c","print(12345)"]`，
+> `cwd="D:/lab-data/<我的用户名>"`，`class=cpu`，`timeout_sec=60`，
+> `resources={cpu_slots:1, mem_mb:512, gpu:0}`。
+> 拿到 job_id 后用 get 和 logs 跟到结束，报退出码和日志原文。
+
+成功标志：`done`、退出码 0、日志 `12345`。
+
+---
+
+## 5. 如果 agent 卡住了
+
+把它的输出原样发给管理员，并附上这三条（能覆盖 90% 的情况）：
+
+```powershell
+Test-NetConnection 192.0.2.10 -Port 2222 -InformationLevel Quiet
+ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes <用户名>@192.0.2.10 "echo LAB_OK"
+ssh-keyscan -p 2222 -t ed25519 192.0.2.10 2>$null | ssh-keygen -lf -
+```
+
+对应关系见手册 §10 的 F1–F7。

@@ -1,20 +1,24 @@
-# 构建与下载产物
-bin/
+# ── 客户端（client/）：构建与下载产物 ──
+/client/bin/
+/client/dist/
+/client/Microsoft/
 *.exe
-dist/
 
-# 日志
+# ── 运行产物 ──
 logs/
 *.log
 
 # 本机配置（含凭据）
 config.json
 
-# 内部工作文档（含真实地址/账号/机器名，绝不入库）
-handoff.md
+# ── Python ──
+__pycache__/
+*.pyc
+.pytest_cache/
 
-# PowerShell 模块分析缓存（运行 PS 时在仓库根自动重建，非源码）
-Microsoft/
+# ── 工作站侧产出 ──
+/lab/reports/
 
-# 内部运维文档（含真实 IP/账户/机器名，绝不入库；仅部署在工作站本机）
-LAB-WORKSTATION.md
+# 注：本仓库自 2026-11 起为**私有** monorepo，docs/ 下的运维文档
+# （真实 IP / 账户 / 机器名）随仓库入库，不再单独忽略。
+# 对外分发只走 client/ → 公开镜像仓库。

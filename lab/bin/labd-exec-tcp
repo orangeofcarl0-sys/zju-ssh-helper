@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""TCP bridge for the Windows executor.
+
+The Windows side runs `ssh -N -L 17867:/run/labd-exec/exec.sock labexec@host`.
+This process runs as `labexec` inside WSL and relays each connection to
+labd's Unix socket.  labd still identifies the caller by SO_PEERCRED (uid of
+labexec), so the SSH hop adds no trust.
+
+Why a **Unix socket** and not 127.0.0.1:17867?  WSL's localhost forwarding
+(`wslrelay.exe`) exposes a WSL TCP listener on Windows 127.0.0.1, which both
+conflicts with `ssh -L` and lets any Windows local process reach the bridge
+without the SSH key.  A Unix socket is only reachable through the SSH
+streamlocal forward.
+
+Why not stdin/stdout over ssh?  Windows OpenSSH 9.5p2 does not forward
+redirected stdin until EOF, which breaks bidirectional JSON-RPC.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import selectors
+import socket
+import socketserver
+import sys
+
+DEFAULT_LISTEN = "127.0.0.1:17867"
+DEFAULT_SOCKET = "/run/labd/labd.sock"
+
+
+class Handler(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            upstream.connect(os.environ.get("LABD_SOCKET", DEFAULT_SOCKET))
+        except OSError as exc:
+            print(f"labd-exec-tcp: cannot connect to labd: {exc}", file=sys.stderr, flush=True)
+            return
+        upstream.setblocking(False)
+        downstream = self.request
+        downstream.setblocking(False)
+        sel = selectors.DefaultSelector()
+        sel.register(upstream, selectors.EVENT_READ, "up")
+        sel.register(downstream, selectors.EVENT_READ, "down")
+        try:
+            while True:
+                events = sel.select(timeout=60)
+                if not events:
+                    break
+                for key, _ in events:
+                    src = key.fileobj
+                    dst = downstream if key.data == "up" else upstream
+                    try:
+                        data = src.recv(65536)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        return
+                    if not data:
+                        try:
+                            dst.shutdown(socket.SHUT_WR)
+                        except OSError:
+                            pass
+                        return
+                    try:
+                        dst.sendall(data)
+                    except OSError:
+                        return
+        finally:
+            sel.close()
+            try:
+                upstream.close()
+            except OSError:
+                pass
+
+
+class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+class ThreadingUnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        try:
+            os.unlink(self.server_address)
+        except FileNotFoundError:
+            pass
+        super().server_bind()
+        os.chmod(self.server_address, 0o660)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="labd-exec-tcp")
+    parser.add_argument("--listen", default=os.environ.get("LABD_EXEC_LISTEN", DEFAULT_LISTEN))
+    parser.add_argument("--unix", default=os.environ.get("LABD_EXEC_UNIX", ""),
+                        help="Unix socket path (preferred; avoids WSL localhost relay exposure)")
+    args = parser.parse_args(argv)
+
+    if args.unix:
+        parent = os.path.dirname(args.unix)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        server = ThreadingUnixServer(args.unix, Handler)
+        where = args.unix
+    else:
+        host, _, port = args.listen.rpartition(":")
+        if not host:
+            host, port = "127.0.0.1", args.listen
+        server = ThreadingTCPServer((host, int(port)), Handler)
+        where = f"{host}:{port}"
+
+    print(f"labd-exec-tcp listening on {where} -> {os.environ.get('LABD_SOCKET', DEFAULT_SOCKET)}",
+          file=sys.stderr, flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

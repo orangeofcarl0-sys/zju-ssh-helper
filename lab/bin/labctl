@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""labctl — user-facing CLI for labd.
+
+Backward-compatible with the old labctl subcommands that still make sense
+(`status`, `run matlab`, `run py`, `job ...`, `usage`, `envs`, `work`,
+`publish`, `handoff`).  Job operations go to labd over the Unix socket;
+`work/publish/handoff` delegate to the legacy script.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+from typing import Any
+
+DEFAULT_SOCKET = "/run/labd/labd.sock"
+LEGACY = os.environ.get(
+    "LABCTL_LEGACY", "/mnt/d/lab-data/Public/Tools/labctl.sh"
+)
+LAB_ROOT = os.environ.get("LAB_ROOT", "/mnt/d/lab-data")
+PY_BASE_WIN = r"D:\ProgramData\anaconda3\python.exe"
+PY_ENVS_WSL = "/mnt/c/Users/a/.conda/envs"
+MATLAB_WIN = r"D:\Program Files\Matlab\bin\matlab.exe"
+
+
+def call(method: str, params: dict | None = None, timeout: float = 120.0) -> dict:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    s.connect(os.environ.get("LABD_SOCKET", DEFAULT_SOCKET))
+    try:
+        req = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+        s.sendall((json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8"))
+        buf = b""
+        while b"\n" not in buf:
+            chunk = s.recv(65536)
+            if not chunk:
+                raise RuntimeError("labd 连接被关闭")
+            buf += chunk
+        resp = json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
+    finally:
+        s.close()
+    if "error" in resp:
+        err = resp["error"]
+        raise RuntimeError(f"{err.get('code')}: {err.get('message')}")
+    return resp.get("result", {})
+
+
+def to_win(path: str) -> str:
+    try:
+        return subprocess.check_output(["wslpath", "-w", path], text=True).strip()
+    except Exception:
+        return path
+
+
+def resolve_py(env: str | None) -> str:
+    if not env or env in ("base", "anaconda"):
+        if not os.path.exists("/mnt/d/ProgramData/anaconda3/python.exe"):
+            raise RuntimeError(f"找不到 Anaconda base: {PY_BASE_WIN}")
+        return PY_BASE_WIN
+    wsl = os.path.join(PY_ENVS_WSL, env, "python.exe")
+    if not os.path.exists(wsl):
+        raise RuntimeError(f"找不到 conda 环境 '{env}'（可用 labctl envs 列出）")
+    return to_win(wsl)
+
+
+def print_json(obj: Any) -> None:
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
+
+
+def cmd_status() -> int:
+    st = call("status")
+    print("=== labd ===")
+    print(f"队列: {st.get('queue', 0)}  运行: {st.get('running', 0)}")
+    print(f"状态: {st.get('states', {})}")
+    disk = st.get("disk") or {}
+    if disk:
+        print(f"磁盘: {disk.get('used_gb')}G / {disk.get('total_gb')}G "
+              f"({disk.get('percent')}%)，剩 {disk.get('free_gb')}G")
+    workers = st.get("workers") or []
+    if not workers:
+        print("执行器: (未连接)")
+    for w in workers:
+        print(f"执行器: {w['id']} @ {w['host']}  current={w.get('current')} "
+              f"queue={w.get('queue')} cpu={w.get('used_cpu')}/{w['capacity'].get('cpu_slots')} "
+              f"gpu={w.get('used_gpu')}/{w['capacity'].get('gpu_slots')}")
+    return 0
+
+
+def _job_resources(gpu: bool) -> dict:
+    return {"cpu_slots": 4, "mem_mb": 8192, "gpu": 1 if gpu else 0}
+
+
+def cmd_run(argv: list[str]) -> int:
+    if not argv:
+        print("用法: labctl run matlab <script.m> [--gpu] [--timeout N]", file=sys.stderr)
+        print("      labctl run py <script.py> [--env NAME] [--gpu] [--timeout N] [-- args...]", file=sys.stderr)
+        return 2
+    tool, rest = argv[0], argv[1:]
+    gpu = "--gpu" in rest
+    rest = [a for a in rest if a != "--gpu"]
+    timeout = 3600
+    if "--timeout" in rest:
+        i = rest.index("--timeout")
+        timeout = int(rest[i + 1])
+        del rest[i:i + 2]
+
+    if tool == "matlab":
+        if not rest:
+            print("缺少 script.m", file=sys.stderr)
+            return 2
+        script = os.path.abspath(rest[0])
+        if not os.path.exists(script):
+            raise RuntimeError(f"找不到脚本: {script}")
+        # MATLAB is licensed to the interactive Windows account `a`; it hangs
+        # under the non-admin labrunner (online/named-user licensing).  Route
+        # MATLAB to the legacy LAB-JobWorker (runs as `a`) unless explicitly
+        # overridden with LAB_MATLAB_BACKEND=labd.
+        if os.environ.get("LAB_MATLAB_BACKEND", "legacy") != "labd":
+            if not os.path.exists(LEGACY):
+                raise RuntimeError(f"MATLAB 需要 a 的许可证；旧 worker 脚本不存在: {LEGACY}")
+            print("[i] MATLAB 使用 a 的许可证，转发到旧 worker（LAB-JobWorker）", file=sys.stderr)
+            env = dict(os.environ)
+            # The legacy labctl expects the *public* root (its Scratch/jobs
+            # lives there); LAB_ROOT in this CLI is the shared root above it.
+            env["LAB_ROOT"] = os.environ.get("LAB_PUBLIC_ROOT", "/mnt/d/lab-data/Public")
+            os.execve("/bin/bash", ["bash", LEGACY, "run", "matlab", script], env)
+        win_script = to_win(script)
+        arg = "run('" + win_script[:-2] + "')" if win_script.lower().endswith(".m") else "run('" + win_script + "')"
+        params = {
+            "kind": "matlab",
+            "argv": [MATLAB_WIN, "-batch", arg],
+            "cwd": to_win(os.path.dirname(script)),
+            "class": "gpu" if gpu else "cpu",
+            "timeout_sec": timeout,
+            "resources": _job_resources(gpu),
+        }
+    elif tool == "py":
+        env = None
+        extra: list[str] = []
+        i = 0
+        script = None
+        while i < len(rest):
+            if rest[i] == "--env":
+                env = rest[i + 1]
+                i += 2
+            elif rest[i] == "--":
+                extra = rest[i + 1:]
+                break
+            elif script is None:
+                script = rest[i]
+                i += 1
+            else:
+                extra.append(rest[i])
+                i += 1
+        if not script:
+            print("缺少 script.py", file=sys.stderr)
+            return 2
+        script = os.path.abspath(script)
+        if not os.path.exists(script):
+            raise RuntimeError(f"找不到脚本: {script}")
+        pyexe = resolve_py(env)
+        params = {
+            "kind": "python",
+            "argv": [pyexe, to_win(script)] + extra,
+            "cwd": to_win(os.path.dirname(script)),
+            "class": "gpu" if gpu else "cpu",
+            "timeout_sec": timeout,
+            "resources": _job_resources(gpu),
+            "env": {"LAB_JOB_ID": "pending"},
+        }
+    else:
+        print(f"未知工具: {tool}（支持 matlab | py）", file=sys.stderr)
+        return 2
+
+    result = call("submit", params)
+    print(f"已提交: {result.get('job_id')}  状态: {result.get('state')}  "
+          f"队列位置: {result.get('queue_position')}  ETA: {result.get('eta_seconds')}s")
+    for w in result.get("warnings") or []:
+        print(f"  [!] {w}")
+    return 0
+
+
+def cmd_job(argv: list[str]) -> int:
+    if not argv:
+        print("用法: labctl job list|status|logs|wait|cancel", file=sys.stderr)
+        return 2
+    sub = argv[0]
+    if sub == "list":
+        params: dict[str, Any] = {"limit": 50}
+        if "--state" in argv:
+            params["state"] = argv[argv.index("--state") + 1]
+        if "--mine" in argv:
+            params["mine"] = True
+        jobs = call("job.list", params).get("jobs", [])
+        print(f"{'ID':30} {'STATE':10} {'KIND':8} {'CLASS':6} {'UID':5}")
+        for j in jobs:
+            print(f"{j['id']:30} {j['state']:10} {j['kind']:8} {j['class']:6} {j['uid']:5}")
+        return 0
+    if sub in ("status", "logs", "wait", "cancel"):
+        if len(argv) < 2:
+            print(f"用法: labctl job {sub} <id>", file=sys.stderr)
+            return 2
+        job_id = argv[1]
+        if sub == "status":
+            print_json(call("job.get", {"job_id": job_id})["job"])
+        elif sub == "logs":
+            lines = call("job.logs", {"job_id": job_id, "tail": 200}).get("lines", [])
+            print("\n".join(lines) if lines else "(无输出)")
+        elif sub == "wait":
+            timeout = int(argv[2]) if len(argv) > 2 else 60
+            r = call("job.wait", {"job_id": job_id, "timeout": timeout}, timeout=timeout + 10)
+            print_json(r)
+        else:
+            print_json(call("job.cancel", {"job_id": job_id}))
+        return 0
+    print(f"未知子命令: {sub}", file=sys.stderr)
+    return 2
+
+
+def cmd_usage(argv: list[str]) -> int:
+    params = {"scan": "--scan" in argv}
+    r = call("usage", params)
+    print(f"{'成员/项目':20} {'大小':>12}")
+    for row in r.get("members", []):
+        gb = row.get("bytes", 0) / 1e9
+        print(f"{row.get('project_id') or row.get('name', '?'):20} {gb:>10.2f} GB")
+    disk = r.get("disk") or {}
+    if disk:
+        print(f"\n磁盘: {disk.get('used_gb')}G / {disk.get('total_gb')}G "
+              f"({disk.get('percent')}%)，剩 {disk.get('free_gb')}G")
+    return 0
+
+
+def cmd_envs() -> int:
+    print("=== Windows Python 解释器 ===")
+    print(f"  {'base':12} {PY_BASE_WIN}")
+    try:
+        for name in sorted(os.listdir(PY_ENVS_WSL)):
+            p = os.path.join(PY_ENVS_WSL, name, "python.exe")
+            if os.path.exists(p):
+                print(f"  {name:12} {to_win(p)}")
+    except OSError:
+        pass
+    return 0
+
+
+def cmd_submit(argv: list[str]) -> int:
+    if not argv:
+        print("用法: labctl submit '<json>'", file=sys.stderr)
+        return 2
+    params = json.loads(argv[0])
+    print_json(call("submit", params))
+    return 0
+
+
+def cmd_audit(argv: list[str]) -> int:
+    if argv and argv[0] == "verify":
+        print_json(call("admin.audit_verify", {}))
+        return 0
+    print("用法: labctl audit verify", file=sys.stderr)
+    return 2
+
+
+def legacy(argv: list[str]) -> int:
+    if not os.path.exists(LEGACY):
+        print(f"缺少 legacy labctl: {LEGACY}", file=sys.stderr)
+        return 2
+    os.execv("/bin/bash", ["bash", LEGACY] + argv)
+    return 2
+
+
+def print_help() -> None:
+    print(
+        """labctl — labd 用户入口
+
+  labctl status                     工作站/队列/执行器状态
+  labctl run matlab <script.m>     MATLAB 作业（走 legacy worker：a 的许可证）
+  labctl run py <script.py>        提交 Python 作业（--env NAME, --gpu, --timeout N, -- args）
+  labctl job list [--state S]      列出作业
+  labctl job status <id>           作业详情
+  labctl job logs <id>             作业输出
+  labctl job wait <id> [秒]        等待完成
+  labctl job cancel <id>           取消
+  labctl usage [--scan]            成员用量
+  labctl envs                      列出 Windows Python 环境
+  labctl submit '<json>'           直接提交（调试/自动化）
+  labctl audit verify              校验审计 hash 链（管理员）
+
+  work | publish | handoff | gpu | cores 仍委托旧脚本：
+    /mnt/d/lab-data/Public/Tools/labctl.sh
+"""
+    )
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("help", "-h", "--help"):
+        print_help()
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "status":
+        return cmd_status()
+    if cmd == "run":
+        return cmd_run(rest)
+    if cmd == "job":
+        return cmd_job(rest)
+    if cmd == "usage":
+        return cmd_usage(rest)
+    if cmd == "envs":
+        return cmd_envs()
+    if cmd == "submit":
+        return cmd_submit(rest)
+    if cmd == "audit":
+        return cmd_audit(rest)
+    if cmd in ("work", "publish", "handoff", "gpu", "cores"):
+        return legacy(argv)
+    print(f"未知命令: {cmd}", file=sys.stderr)
+    print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except RuntimeError as exc:
+        print(f"labctl: {exc}", file=sys.stderr)
+        raise SystemExit(2)

@@ -1,163 +1,137 @@
-# zju-ssh
+# zju-ssh-helper
 
-> v1.5.1 · [MIT License](LICENSE) · Windows GUI+CLI / macOS+Linux CLI
+> 课题组工作站的**一套东西**：客户端 SSH 助手 + 工作站编排层 + 接入文档。
+> 本仓库为**私有 monorepo**，含真实地址、账户与运维记录；对外分发只走
+> [`orangeofcarl0-sys/zju-ssh`](https://github.com/orangeofcarl0-sys/zju-ssh)（发布镜像，内容等于 `client/`）。
 
-**ZJU SSH 助手** —— 让"任何网络下 `ssh 浙大校园网工作站`"变成一条零配置的命令。
-**整个工具围绕 [zju-connect](https://github.com/Mythologyli/zju-connect)（aTrust 协议开源客户端）构建，专为浙江大学校园网打造**：
-默认面向 ZJU 的 aTrust/RVPN 通道（rvpn.zju.edu.cn），校外经隧道、校内直连，Windows 提供 GUI + CLI，macOS/Linux 提供 CLI。
+---
 
-> 英文简介：zju-ssh is a portable helper built around [zju-connect](https://github.com/Mythologyli/zju-connect) that makes `ssh <your-zju-workstation>` work identically on and off the ZJU campus network.
-> It manages an aTrust tunnel (via zju-connect, SOCKS5 or TUN mode) and generates the matching SSH config for you.
+## 三条主线
 
-## 它解决什么问题
-
-校园工作站通常只有内网地址：校内能直连，校外必须先拨 VPN（aTrust/RVPN），而且 VPN 客户端对 SSH 这类协议不透明。本工具把这套流程压缩成"配置一次，走天下"：
-
-- 校内：`ssh zju` 直连；
-- 校外：还是 `ssh zju`——工具自动建立隧道（SOCKS5 模式按需拉起，TUN 模式开机常驻）， ssh 配置**永不改动**；
-- 换网络、换热点、断线重连，都不需要碰任何配置。
-
-## 特性
-
-- **双模式**：TUN（虚拟网卡接管校园网路由，所有客户端通吃）/ SOCKS5（免管理员，智能垫片按需转发）
-- **图形界面**（Windows）：状态实时探测、一键连接、配置表单、关闭窗口最小化到托盘常驻（托盘双击唤回、右键退出）、一键复制诊断信息
-- **服务端连接日志**（可选部署在工作站上）：每次 SSH 连接的用户/来源/认证方式/时长入档
-- **macOS/Linux CLI**：与 Windows 同源的完整命令行（含开机自启）
-- 零依赖：Windows 使用系统自带 OpenSSH、csc、WPF；下载 zju-connect 后即用（TUN 模式首次连接会自动补装 `wintun.dll` 驱动）
-
-## 下载安装（Releases 分发）
-
-普通用户不需要 clone 仓库——到 [Releases](https://github.com/orangeofcarl0-sys/zju-ssh/releases) 页下载对应平台的 zip 即可：
-
-| 文件 | 平台 | 内容 |
+| 目录 | 是什么 | 谁用 |
 |---|---|---|
-| `zju-ssh-vX.Y.Z-windows.zip` | Windows | GUI + CLI + 连接日志 monitor |
-| `zju-ssh-vX.Y.Z-macos.zip` | macOS / Linux | CLI（zju-ssh.sh） |
+| **`client/`** | `zju-ssh`：把"任何网络下 `ssh 浙大工作站`"变成一条命令（zju-connect / aTrust 隧道 + SSH 配置） | 所有人（含公开用户） |
+| **`lab/`** | `lab-orchestrator`：工作站侧 `labd` 队列 + Windows 执行器 + `lab-mcp`（4 个 MCP 工具） | 工作站管理员、组员的 agent |
+| **`docs/`** | 接入手册、prompt、身份协定、网络调研、运维记录 | 组员 / 管理员 |
 
-下载后建议校验完整性（哈希见 release 资产 `SHA256SUMS.txt`）：
+三者是**一条链**：`client` 负责"能不能连上"，`lab` 负责"连上之后怎么安全地跑作业"，
+`docs` 负责"别人怎么照着做一遍"。
+
+```
+用户笔记本                                工作站 <WORKSTATION>
+┌─────────────────────────┐             ┌──────────────────────────────┐
+│ client/  zju-ssh        │  隧道/直连   │ lab/  labd（队列/策略/审计）   │
+│   └ ssh zju ────────────┼────────────►│        └ labrunner 执行器      │
+│ agent ── lab-mcp ───────┼──ssh 2222──►│        └ WSL sshd / 2222       │
+└─────────────────────────┘             └──────────────────────────────┘
+```
+
+---
+
+## 仓库结构
+
+```
+zju-ssh-helper/
+├── client/                      # 对外发布子树（= 公开镜像的全部内容）
+│   ├── zju-ssh.ps1  zju-ssh-gui.ps1  zju-common.psm1  zju-runner.ps1
+│   ├── zju-ssh.sh               # macOS/Linux CLI
+│   ├── monitor/ssh-log.ps1      # 服务端连接日志（可选部署）
+│   ├── release/                 # 发布门 + 打包脚本
+│   ├── bin/  dist/  Microsoft/  # 产物与缓存（gitignored）
+│   └── README.md                # 产品说明（公开仓库的首页）
+├── lab/                         # 工作站编排层
+│   ├── labd/                    # 控制面：队列/调度/策略/审计（Python）
+│   ├── lab-mcp/                 # 用户侧 MCP server（4 个工具）
+│   ├── lab-guard/               # P2：危险动作拦截 / 回收站
+│   ├── windows/                 # 执行器、安装脚本、Clash 守护
+│   ├── deploy/                  # WSL 安装脚本、sudoers 模板、公钥
+│   ├── bin/                     # labd / labd-client / labctl / lab-inventory
+│   ├── tests/                   # pytest
+│   └── README.md                # 工作站侧说明
+├── docs/                        # 全部文档（索引见 docs/INDEX.md）
+│   ├── INDEX.md
+│   ├── MCP-ONBOARDING-MANUAL.md # 组员逐步手册（带截图）
+│   ├── ONBOARDING-PROMPT.md     # 粘给 agent 的自助接入 prompt
+│   ├── MCP-QUICKSTART.md        # 一页速览
+│   ├── MCP-MEMBER-GUIDE.md      # 完整说明
+│   ├── MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md
+│   ├── NETWORK-ACCESS-RESEARCH.md
+│   ├── P1-STATUS.md             # 当前阶段状态与踩坑
+│   ├── images/onboarding/       # 手册截图
+│   └── ops/                     # 本机运维笔记（工作站清单/交接/计划）
+├── tools/sync-public.ps1        # client/ → 公开镜像仓库
+└── .github/workflows/           # CI（工作目录 client/）
+```
+
+---
+
+## 常见任务从这里进
+
+| 我想… | 去这里 |
+|---|---|
+| 第一次配 MCP，照着做 | [`docs/MCP-ONBOARDING-MANUAL.md`](docs/MCP-ONBOARDING-MANUAL.md) |
+| 让 agent 自己配 | 把 [`docs/ONBOARDING-PROMPT.md`](docs/ONBOARDING-PROMPT.md) 里的 prompt 粘给它 |
+| 一页看完怎么用 | [`docs/MCP-QUICKSTART.md`](docs/MCP-QUICKSTART.md) |
+| 查某个报错 | [`docs/P1-STATUS.md`](docs/P1-STATUS.md) 的「踩坑」段 + 手册 §10 |
+| 在工作站上装 / 运维 | [`lab/README.md`](lab/README.md) |
+| 改客户端或发版 | [`client/README.md`](client/README.md)、`client/release/` |
+| 为什么这么设计 | [`docs/MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](docs/MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)、[`docs/NETWORK-ACCESS-RESEARCH.md`](docs/NETWORK-ACCESS-RESEARCH.md) |
+
+---
+
+## 发布模型（重要）
+
+这个仓库是**私有**的，但它包含一个可公开分发的产品。两边的关系：
+
+```
+zju-ssh-helper（私有，本仓库）
+  └── client/  ──tools/sync-public.ps1──►  orangeofcarl0-sys/zju-ssh（公开）
+                                            内容 = client/* 平铺到根
+                                            Releases = 打包脚本出的 zip
+```
+
+规则：
+
+1. **只有 `client/` 能出这个仓库。** `lab/`、`docs/`、`docs/ops/` 永不进入公开镜像。
+2. 发布门（`client/release/release-gate.ps1` §3 隐私门）**只在 `client/` 范围扫描**
+   —— 它跑的是 `git ls-files`（在 `client/` 目录下执行，天然只看子树），
+   所以 lab 文档里的真实 IP 不会让门变红，也不会随包泄露。
+3. 公开发版：本仓库打 tag → CI 跑门 + 打包 → 上传 Release。
+   同步镜像：`tools/sync-public.ps1`。
+
+> ⚠️ 更新 `origin` 之前先确认：如果 `origin` 还指向公开仓库，一次 `git push` 就会把
+> `lab/` 和 `docs/` 推出去。**用 `tools/sync-public.ps1`，不要手动 push origin。**
+
+---
+
+## 快速验证（工作站侧）
+
+```bash
+# WSL：控制面是否活着
+/opt/lab/bin/labd-client --call hello '{}'
+/opt/lab/bin/labd-client --call status '{}'
+
+# Windows：执行器与防火墙守护
+Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, State
+```
+
+客户端侧：
 
 ```powershell
-# Windows
-certutil -hashfile zju-ssh-v1.3.0-windows.zip SHA256
-```
-```bash
-# macOS / Linux（与 SHA256SUMS.txt 对照，或 shasum -a 256 -c SHA256SUMS.txt）
-shasum -a 256 zju-ssh-v1.3.0-macos.zip
+cd client
+.\release\release-gate.ps1 -SkipSmoke   # 发布前必跑，全绿才发
+.\smoke-test.ps1                        # 冒烟
 ```
 
-标有 *Pre-release* 的版本供组内试用，验证通过后由维护者转正（Latest）。
+---
 
-## 快速开始（Windows）
+## 约定
 
-### 前提
+- **PowerShell 脚本一律 UTF-8 with BOM**（PS 5.1 会把无 BOM 的 UTF-8 当 ANSI，中文变乱码并破坏引号解析）。
+- 不提交私钥、密码、真实凭据；`lab/deploy/keys/` 只放公钥与说明。
+- 每次改动后跑一次 `client/release/release-gate.ps1`（至少 `-SkipSmoke`）。
+- 文档里的命令必须**实机验证过**才写进去；没验证的标注「未验证」。
 
-工作站管理员已为你开通账户并告知账户名；你与工作站都能访问互联网。
+---
 
-1. 解压本仓库到任意目录（建议避开含中文的路径）；
-2. 双击 **`Start-GUI.bat`**，填写：
-   - 工作站上的 SSH 账户名（管理员告知）
-   - 工作站地址（如 192.0.2.10，管理员告知；本工具无默认地址，必须逐字填写）
-   - 上网账号/密码（校外隧道用；只在校内用可留空）
-3. 点 **生成/复制我的公钥**，把剪贴板里的公钥发给工作站管理员；
-4. 管理员开通后：任何网络下 `ssh zju`（别名默认 `zju`，可在高级设置中修改）。
-
-首次校外连接会自动下载 zju-connect 并建立隧道（10–30 秒）；`自检` 按钮随时一键诊断，结果自动复制方便求助。
-
-### 命令行方式
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File zju-ssh.ps1 init
-zju-ssh.ps1 doctor      # 自检
-zju-ssh.ps1 up / down   # 手动启停隧道
-```
-
-### macOS / Linux
-
-```bash
-./zju-ssh.sh init            # 询问账户、工作站地址、上网账号，写入 ssh 配置
-./zju-ssh.sh install-task    # 开机自动建立隧道（macOS=LaunchAgent / Linux=systemd --user，均无需 root）
-./zju-ssh.sh doctor
-ssh zju
-```
-
-## 工作站侧：连接日志（可选）
-
-在工作站上以管理员运行 `monitor/ssh-log.ps1 install-watcher`，即注册一个 SYSTEM 自启任务：
-每次 SSH 连接（用户/来源 IP/认证方式/时长）实时归档到 `C:\ProgramData\zju-ssh\connections.csv`，
-并提供 `view / csv / active / ip-status` 等查询命令。`Auth=password` 的行在全面密钥认证后应绝迹——
-它是配置是否被改动的哨兵。
-
-## 配置项
-
-| 字段 | 默认值 | 说明 |
-|---|---|---|
-| sshHost | —（必填） | 工作站地址（init 询问 / GUI 设置页填写） |
-| sshPort | 22 | 工作站 SSH 端口 |
-| hostAlias | zju | ssh 配置里的 Host 别名 |
-| server / zjuPort | rvpn.zju.edu.cn / 443 | aTrust/RVPN 服务器（按学校修改） |
-| zjuRepo | Mythologyli/zju-connect | 隧道内核的下载与版本检查仓库 |
-| zjuChannel | nightly | 内核通道：nightly=上游持续构建，含 aTrust 二次认证（RADIUS 质询）等最新修复；stable=正式 release |
-| mode | tun | tun / socks |
-| sshUser / vpnUser / vpnPassword | — | 账户与凭据（密码 DPAPI 加密存储） |
-
-**二次认证（图形码 / 动态口令 / 短信验证码）**：学校 aTrust 常要求两步认证，工具会自动引导：
-1. **图形验证码**：内核会启动本地验证码网页并自动打开浏览器，界面同时显示「打开验证码网页」按钮与地址；按网页提示点选图片字符并提交。
-2. **短信/令牌验证码**：通过后学校发短信到你的手机，界面会展开「验证码」输入框（内核提示同步显示在实时日志里），填入后点「提交验证码」（或按回车）。
-
-命令行等价操作：`zju-ssh.ps1 code <验证码>`。认证期间 `up` 会保持等待（不按 90 秒表催），内核自身的图形码超时为 5 分钟。
-
-CLI 通过 `init -SshHost -SshPort -HostAlias -Server -ZjuPort -ZjuRepo` 传参；旧配置缺字段自动回落默认值。
-
-## 工作原理
-
-```
-校内：ssh ──直连──> 工作站:22
-校外：
-  TUN   模式：zju-connect 虚拟网卡接管校园网路由，操作系统把发往校园网的包送进隧道，所有程序无感知
-  SOCKS 模式：ssh ─> sshpipe 垫片 ─> zju-connect(127.0.0.1:1080) ─> RVPN 隧道 ─> 工作站:22
-```
-
-- **TUN**：配置即纯 `Host` 块，无 ProxyCommand，所有客户端（Windows OpenSSH / Git Bash / VS Code / WinSCP）通吃；
-- **SOCKS**：免管理员；`sshpipe` 垫片先试直连（校内 800ms 内成功、近零开销），失败才走隧道。
-
-## 兼容性与已知限制
-
-- **Windows 自带 ssh.exe 的 ProxyCommand 存在断流问题**（首包后数据不再送达代理 stdin，实测记录）：SOCKS 模式请使用 Git Bash 的 ssh 或 VS Code 指定 Git ssh；TUN 模式不受影响；
-- 内核下载（Windows 与 macOS/Linux 同源）走 GitHub releases 直链 + 国内镜像回退，不查 API，避免共享出口 IP 的配额限制；`doctor` 对 nightly 通道比对资产日期提示更新；
-- macOS/Linux 的 `connect` 依赖 openbsd 版 `nc -X 5`；
-- 脚本为 UTF-8（带 BOM），用 PowerShell 5.1+ 运行；改动后请跑 `smoke-test.ps1` 并用 `tools/norm-bom.ps1` 规范 BOM；
-- zju-connect 依赖学校 aTrust 协议现状，协议变更时回退学校官方客户端即可（校内直连路径不受影响）。
-
-## 安全说明
-
-- 上网密码使用 Windows DPAPI 加密存储（当前用户+本机可解），配置文件建议勿外传；
-- SSH 登录推荐全面密钥认证：工作站侧禁用密码认证后，`Auth=password` 日志行应绝迹（monitor 可监控）；
-- 请使用本人上网账号，勿共用（aTrust 有设备数限制且多数学校禁止共用）；
-- 本工具仅用于访问自有/授权设备，请遵守所在学校的网络使用规范。
-
-## 开发
-
-```
-zju-common.psm1   共享库（TCP 探测/连接状态/配置 DPAPI/统一输出/认证挑战识别）
-zju-ssh.ps1       CLI（init/up/down/doctor/connect/code/install-task/uninstall-task）
-zju-ssh-gui.ps1   WPF 图形界面（深色卡片式）
-zju-runner.ps1    隧道监督进程（持有内核 stdin，转发二次认证口令）
-zju-ssh.sh        macOS/Linux CLI v1.1（LaunchAgent/systemd 自启）
-sshpipe.cs           SOCKS 智能垫片源码（init 时以系统自带 csc 编译）
-monitor/ssh-log.ps1  工作站连接日志（含 IP 漂移巡检）
-smoke-test.ps1       冒烟回归（改动后必跑）
-tools/norm-bom.ps1   脚本 BOM 规范化
-release/             发布三道门（release-gate.ps1）与打包（package.ps1）
-RELEASE.md           发布流程：质量门 / 隐私门 / 监测门与 GitHub prerelease 步骤
-.github/workflows/   CI 监测门：push/PR 自动复跑 release-gate；打 tag 自动出 prerelease
-```
-
-## 致谢
-
-- [Mythologyli/zju-connect](https://github.com/Mythologyli/zju-connect) —— aTrust 协议隧道内核
-- [ZJU-Connect-for-Windows](https://github.com/Mythologyli/ZJU-Connect-for-Windows) —— 交互设计参考
-- [Clash Verge](https://github.com/clash-verge-rev/clash-verge-rev) / [WireGuard](https://www.wireguard.com/) —— 界面与状态设计参考
-
-## License
-
-[MIT](LICENSE)
+*当前客户端版本 v1.5.1 · 工作站 labd 0.1.0 · lab-mcp 0.1.1*

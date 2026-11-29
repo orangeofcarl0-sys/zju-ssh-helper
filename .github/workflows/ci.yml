@@ -15,4 +15,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: 发布监测门（质量门 + 隐私门 + 冒烟）
         shell: powershell
+        working-directory: client
         run: .\release\release-gate.ps1

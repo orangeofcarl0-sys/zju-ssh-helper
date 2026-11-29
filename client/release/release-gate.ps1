@@ -9,6 +9,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
+# monorepo 布局：client/ 是发布子树；LICENSE 已随包复制，.gitignore/.gitattributes/.github 在上一层
+$root = Split-Path -Parent $repo
 $inCI = [bool]$env:GITHUB_ACTIONS
 $script:fail = 0
 $script:pass = 0
@@ -42,7 +44,7 @@ $required = @(
     '.github/workflows/ci.yml', '.github/workflows/release.yml'
 )
 foreach ($f in $required) {
-    if (Test-Path (Join-Path $repo $f)) { Add-Pass "文件存在 $f" }
+    if ((Test-Path (Join-Path $repo $f)) -or (Test-Path (Join-Path $root $f))) { Add-Pass "文件存在 $f" }
     else { Add-Fail "缺少文件 $f" }
 }
 

@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Forced-command bridge for the Windows executor account (`labexec`).
+
+OpenSSH runs this with `restrict,command="/opt/lab/bin/labd-exec-bridge"`.
+It never exposes a shell; it only proxies JSON-RPC to labd.  labd identifies
+the caller by SO_PEERCRED (uid of labexec), so a normal user running this
+binary still gets the `user` role.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from importlib.machinery import SourceFileLoader  # noqa: E402
+
+os.environ.setdefault("LABD_STDIO_LOG", "/tmp/labd-stdio-labexec.log")
+_client = SourceFileLoader("labd_client", os.path.join(os.path.dirname(os.path.abspath(__file__)), "labd-client")).load_module()
+
+
+def _quiet_tty() -> None:
+    """Disable pty echo so the JSON-RPC stream is not polluted.
+
+    Windows OpenSSH does not forward redirected stdin until EOF; forcing a
+    pty (-tt) is the workaround.  A pty echoes input by default, so the
+    executor would see its own request as a "response".  Clearing ECHO on
+    the server side fixes that.
+    """
+    try:
+        import termios
+
+        fd = sys.stdin.fileno()
+        if os.isatty(fd):
+            attrs = termios.tcgetattr(fd)
+            attrs[3] &= ~termios.ECHO
+            termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    except Exception:
+        pass
+
+
+def main() -> int:
+    _quiet_tty()
+    if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
+        wid = os.environ.get("LAB_WORKER_ID", "selftest")
+        print(json.dumps(_client.call("hello", {}), ensure_ascii=False, indent=2))
+        print(json.dumps(_client.call("executor.hello", {
+            "worker_id": wid,
+            "host": os.environ.get("COMPUTERNAME", "unknown"),
+            "capacity": {"cpu_slots": int(os.environ.get("LAB_CPU_SLOTS", "28")),
+                         "gpu_slots": 1, "max_jobs": 1},
+            "version": "selftest",
+        }), ensure_ascii=False, indent=2))
+        return 0
+    sys.argv = [sys.argv[0], "--stdio"]
+    return _client.main(["--stdio"])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

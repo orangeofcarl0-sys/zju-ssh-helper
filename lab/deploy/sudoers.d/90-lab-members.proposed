@@ -1,0 +1,17 @@
+# /etc/sudoers.d/90-lab-members — 拟议版本（P1 切换时安装；P0 只生成不应用）
+#
+# 变更目的：
+#   - 移除 `%labusers ALL=(ALL:ALL) NOPASSWD: ALL`。
+#   - 组员的特权操作统一走 labd（Unix socket + SO_PEERCRED uid 校验），
+#     不再需要 sudo。
+#   - 管理账户 a 的 sudo 配置不在此文件内；Windows 侧用 `wsl -u root` 维护。
+#
+# 如果将来确实需要某个组员执行固定命令，请新增一个 root 所有的包装脚本
+# （例如 /opt/lab/bin/lab-sudo），在此只授权该脚本，绝不再写 ALL。
+#
+# 校验：visudo -cf /etc/sudoers.d/90-lab-members
+# 安装：install -m 0440 -o root -g root \
+#         deploy/sudoers.d/90-lab-members.proposed /etc/sudoers.d/90-lab-members
+
+# 当前不授予 labusers 组任何 sudo 权限。
+# （文件保留是有意的：它覆盖/取代旧的 90-lab-members，避免旧规则残留。）

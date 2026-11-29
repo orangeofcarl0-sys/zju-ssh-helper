@@ -1,0 +1,473 @@
+﻿# lab-exec.ps1 — Windows executor for labd (SSH tunnel + TCP)
+#
+# Runs as the non-admin local user `labrunner` via the LAB-Executor task.
+#
+# Transport:
+#   ssh.exe -N -L 17867:127.0.0.1:17867 labexec@127.0.0.1
+#   local TcpClient -> 127.0.0.1:17867 -> WSL labd-exec-tcp -> labd Unix socket
+#
+# Why not stdio over ssh?  Windows OpenSSH 9.5p2 does not forward redirected
+# stdin until EOF, which breaks bidirectional JSON-RPC.  The TCP tunnel is
+# reliable and still authenticated by the labexec SSH key.
+param(
+    [switch]$Once,
+    [switch]$SelfTest,
+    [string]$SshExe = "$env:WINDIR\System32\OpenSSH\ssh.exe",
+    [string]$LabHome = "C:\ProgramData\lab",
+    [string]$HostName = "127.0.0.1",
+    [int]$Port = 2222,
+    [int]$LocalPort = 0,   # 0 = pick a free local port per connection
+    [string]$User = "labexec",
+    [string]$WorkerId = "$env:COMPUTERNAME-labrunner"
+)
+
+$ErrorActionPreference = "Continue"
+
+function Write-Crash([string]$Message) {
+    try {
+        $path = Join-Path $LabHome "logs\lab-exec-crash.log"
+        [IO.File]::AppendAllText($path,
+            ("[{0}] {1}`r`n" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message),
+            [Text.Encoding]::UTF8)
+    } catch { }
+}
+
+trap {
+    $msg = "TRAP: " + $_.Exception.GetType().FullName + ": " + $_.Exception.Message +
+           " @ " + $_.InvocationInfo.PositionMessage
+    Write-Crash $msg
+    break
+}
+
+$script:tunnel = $null
+$script:client = $null
+$script:reader = $null
+$script:writer = $null
+$script:connected = $false
+$script:nextId = 0
+$script:outQueue = New-Object System.Collections.Concurrent.ConcurrentQueue[string]
+$script:currentJob = $null
+$script:currentProcess = $null
+$script:currentJobHandle = [IntPtr]::Zero
+$script:pendingFinish = $null
+
+$keyPath = Join-Path $LabHome "ssh\labexec_ed25519"
+$knownHosts = Join-Path $LabHome "ssh\known_hosts"
+$logDir = Join-Path $LabHome "logs"
+$logFile = Join-Path $logDir "lab-exec.log"
+
+function Write-Log([string]$Message) {
+    $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
+    try {
+        if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
+        Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8
+    } catch { }
+}
+
+function Get-FreePort {
+    $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+    $listener.Stop()
+    return $port
+}
+
+function Start-Tunnel {
+    if (-not (Test-Path $SshExe)) { throw "找不到 ssh.exe: $SshExe" }
+    if (-not (Test-Path $keyPath)) { throw "找不到执行器密钥: $keyPath" }
+    if (-not (Test-Path $knownHosts)) { throw "找不到 known_hosts: $knownHosts" }
+
+    # SSH streamlocal forward: local 127.0.0.1:17867 -> WSL Unix socket.
+    # Do NOT use 127.0.0.1:17867 on the WSL side: wslrelay would expose it
+    # to Windows without the SSH key and steal the local bind.
+    $forward = "127.0.0.1:{0}:/run/labd-exec/exec.sock" -f $LocalPort
+    $args = @(
+        '-N', '-T',
+        '-L', $forward,
+        '-p', "$Port",
+        '-i', $keyPath,
+        '-o', 'IdentitiesOnly=yes',
+        '-o', 'StrictHostKeyChecking=yes',
+        '-o', "UserKnownHostsFile=$knownHosts",
+        '-o', 'ConnectTimeout=10',
+        '-o', 'ServerAliveInterval=15',
+        '-o', 'ServerAliveCountMax=3',
+        '-o', 'ExitOnForwardFailure=yes',
+        "$User@$HostName"
+    )
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $SshExe
+    $psi.Arguments = ($args | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardError = $true
+    $psi.RedirectStandardOutput = $false
+    $psi.CreateNoWindow = $true
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $p.add_ErrorDataReceived({ param($s, $e) if ($null -ne $e.Data) { Write-Log ("ssh: " + $e.Data) } })
+    $p.BeginErrorReadLine()
+    return $p
+}
+
+function Open-Rpc {
+    $deadline = (Get-Date).AddSeconds(15)
+    while ($true) {
+        if ($script:tunnel -and $script:tunnel.HasExited) {
+            throw ("tunnel exited: " + $script:tunnel.ExitCode)
+        }
+        try {
+            $c = New-Object System.Net.Sockets.TcpClient
+            $c.Connect("127.0.0.1", $LocalPort)
+            $stream = $c.GetStream()
+            $stream.ReadTimeout = 45000
+            $script:client = $c
+            $script:reader = New-Object System.IO.StreamReader($stream, (New-Object System.Text.UTF8Encoding($false)), $false)
+            $script:writer = New-Object System.IO.StreamWriter($stream, (New-Object System.Text.UTF8Encoding($false)))
+            $script:writer.AutoFlush = $true
+            $script:connected = $true
+            return
+        } catch {
+            if ((Get-Date) -gt $deadline) { throw ("无法连接本地隧道 127.0.0.1:{0}: {1}" -f $LocalPort, $_.Exception.Message) }
+            Start-Sleep -Milliseconds 300
+        }
+    }
+}
+
+function Close-Rpc {
+    $script:connected = $false
+    try { if ($script:reader) { $script:reader.Close() } } catch { }
+    try { if ($script:writer) { $script:writer.Close() } } catch { }
+    try { if ($script:client) { $script:client.Close() } } catch { }
+    $script:reader = $null
+    $script:writer = $null
+    $script:client = $null
+}
+
+function Invoke-Rpc([string]$Method, [hashtable]$Params) {
+    if (-not $script:connected) { throw "not connected" }
+    $script:nextId++
+    $req = @{ jsonrpc = '2.0'; id = $script:nextId; method = $Method; params = $Params } |
+        ConvertTo-Json -Compress -Depth 12
+    $script:writer.WriteLine($req)
+    # Application-level timeout: a dead streamlocal/TCP half-close does not
+    # always surface as EOF, so never block forever on ReadLine().
+    $readTask = $script:reader.ReadLineAsync()
+    if (-not $readTask.Wait(45000)) { throw ("rpc timeout: " + $Method) }
+    $line = $readTask.Result
+    if ($null -eq $line) { throw "connection closed" }
+    $resp = $line | ConvertFrom-Json
+    if ($resp.error) { throw ("{0}: {1}" -f $resp.error.code, $resp.error.message) }
+    return $resp.result
+}
+
+function Send-Event([string]$Method, [hashtable]$Params) {
+    try {
+        return (Invoke-Rpc $Method $Params)
+    } catch {
+        Write-Log ("rpc failed: " + $_.Exception.Message)
+        $script:connected = $false
+        return $null
+    }
+}
+
+function Connect {
+    # A fixed local port can be stuck in TIME_WAIT or held by an orphan
+    # tunnel from an earlier executor instance.  Use a fresh port each time.
+    if (-not $LocalPort -or $LocalPort -eq 0) { $LocalPort = Get-FreePort }
+    Write-Log ("using local port " + $LocalPort)
+    $script:tunnel = Start-Tunnel
+    Open-Rpc
+    $hello = Invoke-Rpc 'executor.hello' @{
+        worker_id = $WorkerId
+        host = $env:COMPUTERNAME
+        capacity = @{ cpu_slots = 28; gpu_slots = 1; max_jobs = 1 }
+        version = "0.1.0"
+    }
+    Write-Log ("connected: worker=" + $WorkerId + " log_dir=" + $hello.log_dir)
+    if ($script:pendingFinish) {
+        Send-Event 'executor.finished' $script:pendingFinish | Out-Null
+        $script:pendingFinish = $null
+    }
+    if ($script:currentJob -and $script:currentProcess -and (-not $script:currentProcess.HasExited)) {
+        Send-Event 'executor.reconcile' @{
+            worker_id = $WorkerId
+            jobs = @(@{ job_id = $script:currentJob.id; pid = $script:currentProcess.Id })
+        } | Out-Null
+    }
+}
+
+function Read-NewText([string]$Path, [ref]$Pos) {
+    if (-not (Test-Path -LiteralPath $Path)) { return "" }
+    try {
+        $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            if ($fs.Length -le $Pos.Value) { return "" }
+            $fs.Position = $Pos.Value
+            $len = [int]($fs.Length - $Pos.Value)
+            $buf = New-Object byte[] $len
+            $read = $fs.Read($buf, 0, $len)
+            $Pos.Value = $Pos.Value + $read
+            return [System.Text.Encoding]::UTF8.GetString($buf, 0, $read)
+        } finally { $fs.Close() }
+    } catch { return "" }
+}
+
+function Drain-Output {
+    if ($null -eq $script:currentJob) { return }
+    $text = Read-NewText $script:outFile ([ref]$script:outPos)
+    $errText = Read-NewText $script:errFile ([ref]$script:errPos)
+    if ($errText) { $text += "[stderr] " + $errText }
+    if ($text.Length -gt 0) {
+        Send-Event 'executor.output' @{
+            job_id = $script:currentJob.id
+            chunk = $text
+        } | Out-Null
+    }
+}
+
+function Stop-JobObject([string]$Reason) {
+    if ($script:currentJobHandle -ne [IntPtr]::Zero) {
+        try { [LabExec.Native]::TerminateJobObject($script:currentJobHandle, 1) | Out-Null } catch { }
+    }
+    Write-Log ("terminated job " + $script:currentJob.id + ": " + $Reason)
+}
+
+function Join-Args($argList) {
+    $parts = @()
+    foreach ($a in @($argList)) {
+        $s = [string]$a
+        if ($s -eq "") { $parts += '""' }
+        elseif ($s -match '[ \t"]') {
+            $escaped = $s -replace '\\', '\\\\' -replace '"', '\"'
+            $parts += ('"' + $escaped + '"')
+        } else { $parts += $s }
+    }
+    return ($parts -join ' ')
+}
+
+function Run-Job($job) {
+    Write-Log ("run-job start id=" + $job.id)
+    $script:currentJob = $job
+    $argv = @($job.argv)
+    if ($argv.Count -lt 1) {
+        Send-Event 'executor.finished' @{
+            worker_id = $WorkerId; job_id = $job.id; state = 'failed'; exit_code = 1
+            error = 'empty argv'
+        } | Out-Null
+        $script:currentJob = $null
+        return
+    }
+
+    $memMb = 0
+    if ($job.resources -and $job.resources.mem_mb) { $memMb = [int]$job.resources.mem_mb }
+    $jobDir = Join-Path (Join-Path $LabHome "jobs") $job.id
+    $argLine = ""
+    if ($argv.Count -gt 1) { $argLine = Join-Args ($argv[1..($argv.Count - 1)]) }
+    Write-Log ("argLine=" + $argLine)
+
+    $proc = $null
+    $outTask = $null
+    $errTask = $null
+    $script:currentJobHandle = [IntPtr]::Zero
+    $state = 'failed'
+    $errorText = ''
+    try {
+        # Keep CreateJob inside the try: if it throws, the executor must
+        # report a failure and stay alive, not exit silently.
+        Write-Log ("create job object mem=" + $memMb)
+        $script:currentJobHandle = [LabExec.Native]::CreateJob($memMb, 64)
+        Write-Log "job object created"
+        Write-Log ("mkdir " + $jobDir)
+        New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
+        Write-Log "job dir ready"
+
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = [string]$argv[0]
+        if ($argLine) { $psi.Arguments = $argLine }
+        $psi.WorkingDirectory = [string]$job.cwd
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+        if ($job.env) {
+            foreach ($k in $job.env.PSObject.Properties.Name) {
+                $psi.EnvironmentVariables[$k] = [string]$job.env.$k
+            }
+        }
+        $psi.EnvironmentVariables['LAB_JOB_ID'] = [string]$job.id
+        $psi.EnvironmentVariables['LAB_USER'] = [string]$job.uid
+
+        # Process.Start (not Start-Process): under a batch logon there is no
+        # interactive desktop, and Start-Process can block indefinitely.
+        Write-Log ("Process.Start " + $argv[0])
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        Write-Log ("process started pid=" + $proc.Id)
+        $script:currentProcess = $proc
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        Write-Log ("proc started pid=" + $proc.Id + " hasExited=" + $proc.HasExited)
+        $assigned = [LabExec.Native]::AssignProcessToJobObject($script:currentJobHandle, $proc.Handle)
+        $winerr = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        Write-Log ("job object assign=" + $assigned + " winerr=" + $winerr)
+
+        Send-Event 'executor.started' @{ job_id = $job.id; pid = $proc.Id } | Out-Null
+        Write-Log ("job " + $job.id + " started pid=" + $proc.Id + " mem=" + $memMb + "MB")
+
+        $started = Get-Date
+        $lastBeat = Get-Date
+        $timeoutSec = 0
+        if ($job.timeout_sec) { $timeoutSec = [int]$job.timeout_sec }
+
+        while (-not $proc.HasExited) {
+            if ($timeoutSec -gt 0 -and ((Get-Date) - $started).TotalSeconds -gt $timeoutSec) {
+                Stop-JobObject "timeout ${timeoutSec}s"
+                $state = 'timeout'
+                $errorText = "timeout ${timeoutSec}s"
+                break
+            }
+            if (((Get-Date) - $lastBeat).TotalSeconds -ge 5) {
+                Write-Log ("heartbeat job=" + $job.id + " exited=" + $proc.HasExited)
+                $hb = Send-Event 'executor.heartbeat' @{
+                    worker_id = $WorkerId
+                    job_id = $job.id
+                    pid = $proc.Id
+                    cpu_slots_free = 28
+                    gpu_free = $true
+                }
+                if ($hb -and $hb.cancel) {
+                    Stop-JobObject "canceled by labd"
+                    $state = 'canceled'
+                    $errorText = 'canceled'
+                    break
+                }
+                $lastBeat = Get-Date
+            }
+            Start-Sleep -Milliseconds 200
+        }
+
+        Write-Log ("loop done state=" + $state + " exited=" + $proc.HasExited)
+        if ($state -ne 'timeout' -and $state -ne 'canceled') {
+            # Do NOT call WaitForExit() without a timeout: on PowerShell 5.1
+            # it can block forever waiting for async output handlers, even
+            # though the process has already exited.
+            Start-Sleep -Milliseconds 300
+            $state = if ($proc.ExitCode -eq 0) { 'done' } else { 'failed' }
+            $errorText = ""
+        }
+    } catch {
+        $state = 'failed'
+        $errorText = $_.Exception.Message
+        Write-Log ("job " + $job.id + " failed to start: " + $errorText)
+    } finally {
+        $outText = ""
+        $errText = ""
+        if ($outTask) { try { $outText = $outTask.Result } catch { } }
+        if ($errTask) { try { $errText = $errTask.Result } catch { } }
+        $chunk = $outText
+        if ($errText) { $chunk += "[stderr] " + $errText }
+        if ($chunk.Length -gt 0) {
+            Send-Event 'executor.output' @{ job_id = $job.id; chunk = $chunk } | Out-Null
+        }
+        try { [IO.File]::WriteAllText((Join-Path $jobDir "stdout.log"), $outText, [Text.Encoding]::UTF8) } catch { }
+        try { [IO.File]::WriteAllText((Join-Path $jobDir "stderr.log"), $errText, [Text.Encoding]::UTF8) } catch { }
+        Write-Log ("finally: collected output, sending finish state=" + $state)
+        $exitCode = $null
+        $peakMb = $null
+        if ($proc) {
+            try { $exitCode = $proc.ExitCode } catch { }
+            try { $peakMb = [int]($proc.PeakWorkingSet64 / 1MB) } catch { }
+        }
+        $finish = @{
+            worker_id = $WorkerId
+            job_id = $job.id
+            state = $state
+            exit_code = $exitCode
+            error = $errorText
+            peak_rss_mb = $peakMb
+        }
+        if (-not (Send-Event 'executor.finished' $finish)) {
+            $script:pendingFinish = $finish
+        }
+        Write-Log ("job " + $job.id + " finished state=" + $state + " exit=" + $exitCode)
+        if ($script:currentJobHandle -ne [IntPtr]::Zero) {
+            try { [LabExec.Native]::CloseHandle($script:currentJobHandle) | Out-Null } catch { }
+        }
+        $script:currentJobHandle = [IntPtr]::Zero
+        $script:currentProcess = $null
+        $script:currentJob = $null
+    }
+}
+
+function SelfTest {
+    Write-Log "self-test start"
+    $ok = $true
+    if (-not (Test-Path $SshExe)) { Write-Log "FAIL ssh.exe"; $ok = $false }
+    if (-not (Test-Path $keyPath)) { Write-Log "FAIL key"; $ok = $false }
+    if (-not (Test-Path $knownHosts)) { Write-Log "FAIL known_hosts"; $ok = $false }
+    try {
+        $v = & $SshExe -V 2>&1 | Out-String
+        Write-Log ("ssh: " + $v.Trim())
+    } catch {
+        Write-Log ("FAIL ssh -V: " + $_.Exception.Message); $ok = $false
+    }
+    if ($ok) {
+        try {
+            if (-not $LocalPort -or $LocalPort -eq 0) { $LocalPort = Get-FreePort }
+            $script:tunnel = Start-Tunnel
+            Open-Rpc
+            $h = Invoke-Rpc 'hello' @{}
+            Write-Log ("hello: uid=" + $h.uid + " role=" + $h.user.role)
+            Close-Rpc
+            try { $script:tunnel.Kill() } catch { }
+        } catch {
+            Write-Log ("FAIL tunnel/rpc: " + $_.Exception.Message)
+            $ok = $false
+        }
+    }
+    if ($ok) { Write-Log "self-test OK" }
+    return $ok
+}
+
+# ---- main ----
+Write-Crash "main: start"
+Add-Type -Path (Join-Path $PSScriptRoot "LabExecNative.cs")
+Write-Crash "main: add-type done"
+
+if ($SelfTest) {
+    if (SelfTest) { exit 0 } else { exit 1 }
+}
+
+$backoff = 1
+while ($true) {
+    try {
+        Write-Crash "main: connecting"
+        Connect
+        Write-Crash "main: connected"
+        $backoff = 1
+        if ($Once) {
+            $r = Invoke-Rpc 'executor.next' @{ worker_id = $WorkerId; timeout_sec = 10 }
+            if ($r.job) { Run-Job $r.job }
+            Write-Log ("once: job=" + ($r.job | ConvertTo-Json -Compress -Depth 6))
+            Close-Rpc
+            if ($script:tunnel) { try { $script:tunnel.Kill() } catch { } }
+            break
+        }
+        while ($true) {
+            Write-Crash "main: next request"
+            $r = Invoke-Rpc 'executor.next' @{ worker_id = $WorkerId; timeout_sec = 30 }
+            Write-Crash ("main: next returned job=" + [bool]$r.job)
+            if ($r.job) { Run-Job $r.job }
+        }
+    } catch {
+        Write-Crash ("CATCH: " + $_.Exception.GetType().FullName + ": " + $_.Exception.Message)
+        Write-Log ("connection error: " + $_.Exception.Message)
+        Close-Rpc
+        if ($script:tunnel) { try { $script:tunnel.Kill() } catch { } }
+        $script:tunnel = $null
+        Start-Sleep -Seconds $backoff
+        $backoff = [Math]::Min(30, $backoff * 2)
+    }
+}

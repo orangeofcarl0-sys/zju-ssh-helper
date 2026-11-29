@@ -1,0 +1,233 @@
+#!/usr/bin/env bash
+# lab-inventory — P0 只读盘点（WSL 侧）
+#
+# 设计原则：
+#   - 只读：不修改任何用户文件；只新建报告目录。
+#   - 敏感明细只写 root 0700 的 REPORT_DIR；Public 下只放脱敏摘要。
+#   - 每项都有 timeout，9p 上的大目录不会把脚本卡死。
+#
+# 用法：
+#   sudo -n bash bin/lab-inventory
+#   LAB_ROOT="/mnt/d/lab-data" REPORT_DIR=/var/lib/lab/reports/test bash bin/lab-inventory
+set -u
+umask 077
+
+LAB_ROOT="${LAB_ROOT:-/mnt/d/lab-data}"
+PUBLIC_ROOT="$LAB_ROOT/Public"
+TS="$(date +%Y%m%d-%H%M%S)"
+REPORT_DIR="${REPORT_DIR:-/var/lib/lab/reports/$TS}"
+SUMMARY_DIR="${SUMMARY_DIR:-$PUBLIC_ROOT/Scratch/reports/$TS}"
+
+die()  { printf '[X] %s\n' "$*" >&2; exit 1; }
+log()  { printf '[i] %s\n' "$*" >&2; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+[ "$(id -u)" -eq 0 ] || die "需要 root：sudo -n bash $0"
+[ -d "$LAB_ROOT" ] || die "共享根不存在：$LAB_ROOT"
+mkdir -p "$REPORT_DIR" "$SUMMARY_DIR" || die "无法创建报告目录"
+chmod 700 "$REPORT_DIR" 2>/dev/null || true
+
+log "报告目录：$REPORT_DIR"
+log "摘要目录：$SUMMARY_DIR"
+
+# ---------- 1. 系统 ----------
+{
+  echo "== date =="; date -Is
+  echo "== host =="; hostname; uname -a
+  echo "== id =="; id
+  echo "== os =="
+  # shellcheck disable=SC1091
+  . /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}" || echo unknown
+  echo "== wslconfig =="
+  cat /mnt/c/Users/a/.wslconfig 2>/dev/null || echo "(not readable)"
+} > "$REPORT_DIR/system.txt" 2>&1
+
+# ---------- 2. 账户 / sudoers ----------
+{
+  echo "== passwd uid>=1000 =="
+  getent passwd | awk -F: '$3>=1000 && $3<65000 {print $1":"$3":"$4":"$6":"$7}'
+  echo
+  echo "== group labusers =="
+  getent group labusers || true
+  echo
+  echo "== sudoers 90-lab-members =="
+  cat /etc/sudoers.d/90-lab-members 2>&1 || true
+  echo
+  echo "== sudoers 其它 lab 相关 =="
+  grep -R "labusers\|lab-" /etc/sudoers /etc/sudoers.d 2>/dev/null | grep -v '^Binary' || true
+} > "$REPORT_DIR/access.txt" 2>&1
+
+# ---------- 3. SSH 公钥指纹（仅公钥） ----------
+{
+  for h in /home/*; do
+    [ -d "$h" ] || continue
+    u="$(basename "$h")"
+    f="$h/.ssh/authorized_keys"
+    [ -f "$f" ] || continue
+    echo "== $u =="
+    # -l 只读公钥并打印指纹；绝不输出私钥内容
+    ssh-keygen -lf "$f" 2>/dev/null || echo "(无法解析：$f)"
+    echo
+  done
+} > "$REPORT_DIR/ssh-keys.txt" 2>&1
+
+# ---------- 4. 磁盘 / 挂载 ----------
+{
+  df -hT / /mnt/c /mnt/d 2>/dev/null || df -h
+  echo
+  echo "== mounts =="
+  findmnt -no TARGET,FSTYPE,OPTIONS / /mnt/c /mnt/d 2>/dev/null || true
+  echo
+  echo "== /srv =="
+  ls -la /srv 2>/dev/null || true
+} > "$REPORT_DIR/disk.txt" 2>&1
+
+# ---------- 5. 目录用量 ----------
+{
+  echo "== top-level =="
+  ls -la "$LAB_ROOT" 2>/dev/null || true
+  echo
+  echo "== du (each timeout 60s) =="
+  for d in "$LAB_ROOT"/*/; do
+    [ -d "$d" ] || continue
+    n="$(basename "$d")"
+    out="$(timeout 60 du -sh "$d" 2>/dev/null)" || out="TIMEOUT  $n"
+    printf '%s\n' "$out"
+  done | sort -h
+  echo
+  echo "== Public 二级 =="
+  for d in "$PUBLIC_ROOT"/*/; do
+    [ -d "$d" ] || continue
+    n="$(basename "$d")"
+    out="$(timeout 60 du -sh "$d" 2>/dev/null)" || out="TIMEOUT  $n"
+    printf '%s\n' "$out"
+  done | sort -h
+} > "$REPORT_DIR/usage.txt" 2>&1
+
+# ---------- 6. 大文件 Top 20（默认跳过深扫，避免 9p 上卡几分钟） ----------
+: > "$REPORT_DIR/large-files.txt"
+if [ "${DEEP_SCAN:-0}" = "1" ]; then
+  timeout 240 find "$LAB_ROOT" -xdev -maxdepth 8 -type f -size +1024M -printf '%s\t%p\n' 2>/dev/null \
+    | sort -nr | head -20 > "$REPORT_DIR/large-files.txt" 2>&1 || true
+else
+  echo "(skipped; set DEEP_SCAN=1 to scan)" > "$REPORT_DIR/large-files.txt"
+fi
+
+# ---------- 7. 作业队列 ----------
+python3 - "$PUBLIC_ROOT/Scratch/jobs" > "$REPORT_DIR/jobs.json" 2>"$REPORT_DIR/jobs.err" <<'PY'
+import collections
+import datetime
+import json
+import os
+import sys
+
+root = sys.argv[1]
+states = collections.Counter()
+total = 0
+oldest = None
+latest = None
+sample = []
+
+if os.path.isdir(root):
+    for name in os.listdir(root):
+        d = os.path.join(root, name)
+        if not os.path.isdir(d):
+            continue
+        total += 1
+        state = "unknown"
+        try:
+            with open(os.path.join(d, "status.json"), encoding="utf-8-sig") as f:
+                state = json.load(f).get("state", "unknown")
+        except Exception:
+            pass
+        states[state] += 1
+        try:
+            m = os.path.getmtime(d)
+            oldest = m if oldest is None else min(oldest, m)
+            latest = m if latest is None else max(latest, m)
+        except OSError:
+            pass
+        if len(sample) < 20:
+            sample.append({"id": name, "state": state})
+
+print(json.dumps({
+    "root": root,
+    "total": total,
+    "states": dict(states),
+    "oldest": datetime.datetime.fromtimestamp(oldest).isoformat() if oldest else None,
+    "latest": datetime.datetime.fromtimestamp(latest).isoformat() if latest else None,
+    "sample": sample,
+}, ensure_ascii=False, indent=2))
+PY
+
+du -sh "$PUBLIC_ROOT/Scratch/jobs" > "$REPORT_DIR/jobs-size.txt" 2>/dev/null || true
+tail -30 "$PUBLIC_ROOT/Scratch/lab-worker.log" > "$REPORT_DIR/worker-tail.txt" 2>/dev/null || true
+
+# ---------- 8. Docker vhdx（已知路径，不做深扫） ----------
+{
+  for p in \
+    "$LAB_ROOT/<LAB_USER>/dsh_plugin/.docker-desktop-data/disk/docker_data.vhdx" \
+    "$LAB_ROOT"/*/.docker-desktop-data/disk/docker_data.vhdx \
+    "$LAB_ROOT"/*/*/.docker-desktop-data/disk/docker_data.vhdx; do
+    [ -f "$p" ] || continue
+    stat -c '%s\t%n' "$p" 2>/dev/null || true
+  done
+  echo
+  echo "== docker cli in WSL =="
+  command -v docker || echo "(no docker CLI)"
+} > "$REPORT_DIR/docker-vhdx.txt" 2>&1
+
+# ---------- 9. 工具 / 服务 ----------
+{
+  for c in quota repquota auditctl inotifywait trash-put restic smbd sqlite3 jq rsync gcc openssl systemd-run; do
+    printf '%-12s %s\n' "$c" "$(command -v "$c" 2>/dev/null || echo '-')"
+  done
+  echo
+  echo "== python =="; python3 -V 2>&1
+  echo "== systemd =="; systemctl --version 2>/dev/null | head -1
+  echo "== lab units =="; systemctl list-units --all 2>/dev/null | grep -i lab || echo "(none)"
+  echo "== listening 2222 =="; ss -ltnp 2>/dev/null | grep ':2222' || echo "(not listening)"
+} > "$REPORT_DIR/tooling.txt" 2>&1
+
+# ---------- 10. 脱敏摘要 ----------
+{
+  echo "# Lab inventory $TS"
+  echo
+  echo "## 系统"
+  sed -n '/== os ==/{n;p;}' "$REPORT_DIR/system.txt" 2>/dev/null || true
+  sed -n '/== host ==/{n;p;}' "$REPORT_DIR/system.txt" 2>/dev/null || true
+  sed -n '/== date ==/{n;p;}' "$REPORT_DIR/system.txt" 2>/dev/null || true
+  echo
+  echo "## 账户（uid>=1000）"
+  getent passwd | awk -F: '$3>=1000 && $3<65000 {printf "- %s (uid %s, home %s)\n", $1, $3, $6}'
+  echo
+  echo "## 磁盘"
+  df -hT / /mnt/d 2>/dev/null | sed -n '1,4p' || true
+  echo
+  echo "## 目录用量（Top 20）"
+  tail -20 "$REPORT_DIR/usage.txt" 2>/dev/null || true
+  echo
+  echo "## 作业队列"
+  python3 - "$REPORT_DIR/jobs.json" <<'PY' 2>/dev/null || true
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+print(f"- 总数: {d['total']}")
+print(f"- 状态: {d['states']}")
+print(f"- 最老: {d['oldest']}")
+print(f"- 最新: {d['latest']}")
+PY
+  echo
+  echo "## Docker vhdx"
+  cat "$REPORT_DIR/docker-vhdx.txt" 2>/dev/null || true
+  echo
+  echo "## 工具"
+  cat "$REPORT_DIR/tooling.txt" 2>/dev/null || true
+  echo
+  echo "> 敏感明细（sudoers、公钥指纹、大文件路径）仅在 \`$REPORT_DIR\`（root 0700）。"
+} > "$SUMMARY_DIR/summary.md" 2>&1
+
+chmod -R a+rX "$SUMMARY_DIR" 2>/dev/null || true
+
+log "完成"
+echo "report:  $REPORT_DIR"
+echo "summary: $SUMMARY_DIR/summary.md"

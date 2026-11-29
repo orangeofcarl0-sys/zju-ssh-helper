@@ -1,0 +1,22 @@
+[Unit]
+Description=labd executor Unix-socket bridge (SSH streamlocal target)
+After=labd.service
+Requires=labd.service
+# systemctl restart labd must also restart this unit; without PartOf the
+# socket disappears and the Windows executor loops on "Wait" errors.
+PartOf=labd.service
+
+[Service]
+Type=simple
+User=labexec
+Group=labexec
+RuntimeDirectory=labd-exec
+RuntimeDirectoryMode=0750
+ExecStart=/opt/lab/bin/labd-exec-tcp --unix /run/labd-exec/exec.sock
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
