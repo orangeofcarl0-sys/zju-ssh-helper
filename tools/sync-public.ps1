@@ -48,7 +48,10 @@ Push-Location $tmp
 try {
     $tracked = & git ls-files
     foreach ($f in $tracked) {
+        # 保留镜像自身：CI 工作流 + 仓库级 .gitignore/.gitattributes
+        # （monorepo 的 .gitignore 是按 client/ 布局写的，不能覆盖镜像的）
         if ($f -like '.github/*') { continue }
+        if ($f -eq '.gitignore' -or $f -eq '.gitattributes') { continue }
         if (Test-Path $f) { Remove-Item $f -Force }
     }
     # 顺便清掉空目录
