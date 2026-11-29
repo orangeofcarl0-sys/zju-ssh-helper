@@ -1,0 +1,36 @@
+{
+  "db": "/var/lib/labd/labd.db",
+  "socket": "/run/labd/labd.sock",
+  "log_dir": "/var/log/labd",
+  "lab_root": "/mnt/d/lab-data",
+  "public_root": "/mnt/d/lab-data/Public",
+  "admin_uid": 1000,
+  "executor_name": "labexec",
+  "capacity": {
+    "cpu_slots": 28,
+    "gpu_slots": 1,
+    "max_jobs": 1
+  },
+  "python": {
+    "base": "D:\\ProgramData\\anaconda3\\python.exe",
+    "envs": "C:\\Users\\a\\.conda\\envs"
+  },
+  "matlab": "D:\\Program Files\\Matlab\\bin\\matlab.exe",
+  "policy": {
+    "allowed_roots": [
+      "D:\\lab-data",
+      "C:\\ProgramData\\lab",
+      "/mnt/d/lab-data",
+      "/tmp"
+    ],
+    "deny_roots": ["/etc", "/usr", "/bin", "/sbin", "/boot", "/dev", "/proc", "/sys"],
+    "max_args": 64,
+    "max_arg_len": 4096,
+    "max_timeout_sec": 259200
+  },
+  "retention": {
+    "jobs_days": 30,
+    "events_days": 14,
+    "keep_last": 200
+  }
+}

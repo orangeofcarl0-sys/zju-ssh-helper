@@ -74,7 +74,17 @@ def remote_call(method: str, params: Dict[str, Any], timeout: float = 60.0) -> A
     # so the remote command is passed verbatim.
     env.setdefault("MSYS2_ARG_CONV_EXCL", "*")
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        # 远端 labd-client 用 ensure_ascii=False 输出中文（策略拒绝理由等）。不指定编码时
+        # Windows 会按 ANSI 代码页（cp936）解，模型看到的第一条拒绝理由就是乱码。
+        out = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise LabError(f"ssh/labd 调用失败：{exc}") from exc
     if out.returncode != 0:
@@ -88,7 +98,9 @@ def remote_call(method: str, params: Dict[str, Any], timeout: float = 60.0) -> A
 
 def _run(cmd: List[str], timeout: float = 5.0) -> Optional[str]:
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        out = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+        )
         if out.returncode == 0:
             return out.stdout.strip()
     except (OSError, subprocess.TimeoutExpired):

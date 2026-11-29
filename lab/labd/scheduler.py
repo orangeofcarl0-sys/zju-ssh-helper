@@ -6,8 +6,10 @@ to make room for another.
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from .db import Database, job_to_dict, utcnow
@@ -31,11 +33,14 @@ def estimate_sec(job: dict) -> int:
 
 
 class Scheduler(threading.Thread):
-    def __init__(self, db: Database, events: EventBus, registry: ExecutorRegistry):
+    def __init__(self, db: Database, events: EventBus, registry: ExecutorRegistry, config=None):
         super().__init__(daemon=True, name="labd-scheduler")
         self.db = db
         self.events = events
         self.registry = registry
+        # Optional: retention needs the config; unit tests construct without it.
+        self.config = config
+        self._last_janitor = 0.0
         self._wake = threading.Event()
         self._stop_event = threading.Event()
 
@@ -58,7 +63,51 @@ class Scheduler(threading.Thread):
             self._wake.wait(2.0)
             self._wake.clear()
 
+    def _janitor(self) -> None:
+        """Delete old terminal jobs + logs and old events (at most every 5 min).
+
+        Never touches queued/admitted/running rows, and not `lost` either: a lost
+        job can still be adopted back when its executor reports it.  The audit
+        table is deliberately excluded - it is the evidence log.
+        """
+        if self.config is None:
+            return
+        now = time.time()
+        if now - self._last_janitor < 300:
+            return
+        self._last_janitor = now
+        ret = getattr(self.config, "retention", None) or {}
+        jobs_days = int(ret.get("jobs_days", 0) or 0)
+        events_days = int(ret.get("events_days", 0) or 0)
+        keep_last = max(0, int(ret.get("keep_last", 0) or 0))
+
+        if jobs_days > 0:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=jobs_days)).isoformat(timespec="seconds")
+            rows = self.db.query(
+                """SELECT id, log_path FROM jobs
+                   WHERE state IN ('done','failed','timeout','canceled','oom')
+                     AND ended_at IS NOT NULL AND ended_at < ?
+                     AND id NOT IN (SELECT id FROM jobs ORDER BY submitted_at DESC LIMIT ?)""",
+                (cutoff, keep_last),
+            )
+            for row in rows:
+                if row["log_path"]:
+                    try:
+                        os.remove(row["log_path"])
+                    except OSError:
+                        pass
+                self.db.execute("DELETE FROM jobs WHERE id=?", (row["id"],))
+            if rows:
+                import logging
+
+                logging.getLogger("labd.scheduler").info("retention: deleted %d old jobs", len(rows))
+
+        if events_days > 0:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=events_days)).isoformat(timespec="seconds")
+            self.db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
+
     def tick(self) -> None:
+        self._janitor()
         for job_id in self.registry.reap_stale().get("lost", []):
             self.events.emit(None, "job.lost", {"job_id": job_id}, job_id)
         rows = self.db.query(

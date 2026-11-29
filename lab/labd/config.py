@@ -33,6 +33,13 @@ DEFAULTS: Dict[str, Any] = {
         "max_arg_len": 4096,
         "max_timeout_sec": 72 * 3600,
     },
+    # 不设保留策略时 jobs/events/日志会无限增长，最终磁盘满 → 作业写入失败。
+    # keep_last 是下限保护：无论多久，最近 N 条作业记录不删。
+    "retention": {
+        "jobs_days": 30,
+        "events_days": 14,
+        "keep_last": 200,
+    },
 }
 
 
@@ -49,6 +56,7 @@ class Config:
     python: Dict[str, str] = field(default_factory=lambda: dict(DEFAULTS["python"]))
     matlab: str = DEFAULTS["matlab"]
     policy: Dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["policy"]))
+    retention: Dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["retention"]))
 
     @classmethod
     def load(cls, path: str | None) -> "Config":
@@ -69,6 +77,7 @@ class Config:
             python=merged["python"],
             matlab=merged["matlab"],
             policy=merged["policy"],
+            retention=merged["retention"],
         )
 
 

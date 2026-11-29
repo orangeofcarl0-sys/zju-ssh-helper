@@ -66,12 +66,14 @@ CREATE TABLE IF NOT EXISTS jobs (
     peak_rss_mb    INTEGER,
     gpu_sec        INTEGER,
     error          TEXT,
-    log_path       TEXT
+    log_path       TEXT,
+    retries        INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
 CREATE INDEX IF NOT EXISTS idx_jobs_uid   ON jobs(uid);
 CREATE INDEX IF NOT EXISTS idx_jobs_submitted ON jobs(submitted_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_ended ON jobs(ended_at);
 
 CREATE TABLE IF NOT EXISTS events (
     seq          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -165,6 +167,10 @@ class Database:
             cols = {row[1] for row in self.conn.execute("PRAGMA table_info(jobs)")}
             if "timeout_sec" not in cols:
                 self.conn.execute("ALTER TABLE jobs ADD COLUMN timeout_sec INTEGER")
+            # Delivery retries: a job handed to an executor that died before
+            # reporting `started` is requeued, at most twice.
+            if "retries" not in cols:
+                self.conn.execute("ALTER TABLE jobs ADD COLUMN retries INTEGER NOT NULL DEFAULT 0")
             self.conn.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', ?)",
                 (str(SCHEMA_VERSION),),

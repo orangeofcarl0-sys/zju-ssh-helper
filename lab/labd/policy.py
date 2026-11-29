@@ -14,7 +14,10 @@ from typing import Any, Dict, List, Optional
 
 from .config import Config
 
-ALLOWED_KINDS = {"matlab", "python", "container", "shell"}
+# `container` was advertised but never validated: argv[0] could be any executable
+# (cmd.exe / powershell.exe), which made the "typed job" boundary meaningless.
+# Removed until there is a real image/executable allowlist.
+ALLOWED_KINDS = {"matlab", "python", "shell"}
 CLASSES = {"interactive", "cpu", "gpu", "batch", "io"}
 
 

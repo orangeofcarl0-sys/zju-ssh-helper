@@ -60,7 +60,17 @@ def main(argv: list[str] | None = None) -> int:
     auth.sync_users(db, config.admin_uid, config.executor_name)
     events = EventBus(db)
     registry = ExecutorRegistry(db)
-    scheduler = Scheduler(db, events, registry)
+    # Queue/worker bindings are in-memory only: anything the previous process had
+    # admitted or was running must be repaired before the scheduler starts, or it
+    # stays stranded forever (`systemctl restart labd` is routine here).
+    repaired = registry.reconcile_startup()
+    if repaired["requeued"] or repaired["orphaned"]:
+        log.info(
+            "startup reconcile: requeued=%s orphaned=%s",
+            repaired["requeued"],
+            repaired["orphaned"],
+        )
+    scheduler = Scheduler(db, events, registry, config)
     rpc = RPC(db, config, events, registry, scheduler)
     server = make_server(config.socket, rpc)
 

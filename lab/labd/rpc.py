@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from . import audit, auth, policy, usage as usage_mod
+from . import __version__, audit, auth, policy, usage as usage_mod
 from .config import Config
 from .db import Database, job_to_dict, utcnow
 from .events import EventBus
@@ -78,7 +78,7 @@ class RPC:
             "uid": uid,
             "user": user,
             "server": "labd",
-            "version": "0.1.0",
+            "version": __version__,
             "capabilities": ["jobs", "events", "usage", "executor"],
         }
 
@@ -291,12 +291,29 @@ class RPC:
     # ---------- usage / events ----------
     def usage(self, uid: int, params: dict) -> dict:
         self._user(uid)
-        rows = usage_mod.latest(self.db)
-        if not rows and params.get("scan", False):
+        # `scan=true` means "refresh now"; it used to be ignored whenever any cached
+        # row existed, so the numbers a member saw could be arbitrarily stale.
+        if params.get("scan", False):
             rows = usage_mod.scan_all(self.db, self.config)
+        else:
+            rows = usage_mod.latest(self.db)
+        # `members` must cover every account, not only those with a scanned directory;
+        # otherwise a new member shows up as an empty list (the old `members: []`).
+        users = {r["name"]: int(r["uid"]) for r in self.db.query("SELECT uid, name FROM users")}
+        entries: Dict[str, dict] = {}
+        for r in rows:
+            name = str(r["project_id"])
+            entries[name] = {
+                "name": name,
+                "uid": int(r["uid"]),
+                "bytes": int(r["bytes"]),
+                "ts": r["ts"],
+            }
+        for name, member_uid in users.items():
+            entries.setdefault(name, {"name": name, "uid": member_uid, "bytes": 0, "ts": None})
         total = shutil.disk_usage(self.config.lab_root) if os.path.isdir(self.config.lab_root) else None
         return {
-            "members": rows,
+            "members": sorted(entries.values(), key=lambda x: x["bytes"], reverse=True),
             "disk": (
                 {
                     "total_gb": round(total.total / 1e9, 1),
@@ -359,6 +376,7 @@ class RPC:
         return {
             "ok": True,
             "worker_id": worker_id,
+            "session": w.session,
             "log_dir": os.path.join(self.config.log_dir, "jobs"),
             "heartbeat_sec": 5,
         }
@@ -371,36 +389,55 @@ class RPC:
         self._executor_only(uid)
         worker_id = str(params.get("worker_id", ""))
         timeout = min(60.0, float(params.get("timeout_sec", 30)))
-        job = self.registry.next_job(worker_id, timeout=timeout)
+        session = params.get("session")
+        job = self.registry.next_job(worker_id, timeout=timeout, session=session)
         return {"job": job}
 
     def executor_started(self, uid: int, params: dict) -> dict:
         self._executor_only(uid)
         job_id = str(params.get("job_id", ""))
+        worker_id = str(params.get("worker_id", ""))
         pid = params.get("pid")
-        self.db.execute(
-            "UPDATE jobs SET state='running', started_at=?, pid=? WHERE id=?",
-            (utcnow(), int(pid) if pid is not None else None, job_id),
+        # Bind the transition to the worker that owns the job: without this any
+        # executor-role caller could flip an arbitrary job to running.
+        cur = self.db.execute(
+            """UPDATE jobs SET state='running', started_at=?, pid=?
+               WHERE id=? AND worker_id=? AND state IN ('admitted','running','lost')""",
+            (utcnow(), int(pid) if pid is not None else None, job_id, worker_id),
         )
+        if cur.rowcount == 0:
+            return {"ok": False, "error": "not your job"}
         self.events.emit(None, "job.started", {"job_id": job_id, "pid": pid}, job_id)
         return {"ok": True}
 
     def executor_output(self, uid: int, params: dict) -> dict:
         self._executor_only(uid)
         job_id = str(params.get("job_id", ""))
+        worker_id = str(params.get("worker_id", ""))
         chunk = str(params.get("chunk", ""))
-        row = self.db.one("SELECT log_path FROM jobs WHERE id=?", (job_id,))
-        if not row or not row["log_path"]:
-            return {"ok": False}
+        row = self.db.one(
+            "SELECT log_path FROM jobs WHERE id=? AND worker_id=?", (job_id, worker_id)
+        )
+        if not row:
+            return {"ok": False, "error": "not your job"}
+        if not row["log_path"]:
+            return {"ok": False, "error": "no log path"}
         path = row["log_path"]
+        cap = 100 * 1024 * 1024
         try:
-            if os.path.exists(path) and os.path.getsize(path) > 100 * 1024 * 1024:
+            if os.path.exists(path) and os.path.getsize(path) >= cap:
                 return {"ok": False, "error": "log cap reached"}
             with open(path, "a", encoding="utf-8") as f:
                 f.write(chunk)
+            # Re-check after the append: a single chunk can cross the cap, and the
+            # executor needs to learn it should stop sending.
+            if os.path.getsize(path) >= cap:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write("\n[log truncated at 100MB]\n")
+                return {"ok": False, "error": "log cap reached"}
         except OSError as exc:
             log.warning("append log failed: %s", exc)
-            return {"ok": False}
+            return {"ok": False, "error": "write failed"}
         return {"ok": True}
 
     def executor_finished(self, uid: int, params: dict) -> dict:
@@ -409,7 +446,7 @@ class RPC:
         job_id = str(params.get("job_id", ""))
         state = str(params.get("state", "failed"))
         exit_code = params.get("exit_code")
-        self.registry.finish(
+        res = self.registry.finish(
             worker_id,
             job_id,
             state,
@@ -418,21 +455,26 @@ class RPC:
             int(params["peak_rss_mb"]) if params.get("peak_rss_mb") is not None else None,
             int(params["gpu_sec"]) if params.get("gpu_sec") is not None else None,
         )
-        row = self.db.one("SELECT uid FROM jobs WHERE id=?", (job_id,))
+        if not res.get("ok"):
+            return res
+        row = self.db.one("SELECT uid, state FROM jobs WHERE id=?", (job_id,))
         target_uid = int(row["uid"]) if row else None
-        event_type = "job.finished" if state == "done" else "job.failed"
-        self.events.emit(target_uid, event_type, {"job_id": job_id, "state": state, "exit_code": exit_code}, job_id)
-        audit.append(self.db, uid, "executor.finish", job_id, "allow", state,
+        # finish() keeps a canceled job canceled; report the state that was stored.
+        stored = row["state"] if row else state
+        event_type = "job.finished" if stored == "done" else "job.failed"
+        self.events.emit(target_uid, event_type, {"job_id": job_id, "state": stored, "exit_code": exit_code}, job_id)
+        audit.append(self.db, uid, "executor.finish", job_id, "allow", stored,
                      {"exit_code": exit_code})
         self.scheduler.wake()
         return {"ok": True}
 
     def executor_reconcile(self, uid: int, params: dict) -> dict:
         self._executor_only(uid)
-        lost = self.registry.reconcile(str(params.get("worker_id", "")), params.get("jobs") or [])
-        for job_id in lost:
+        worker_id = str(params.get("worker_id", ""))
+        result = self.registry.reconcile(worker_id, params.get("jobs") or [])
+        for job_id in result["lost"]:
             self.events.emit(None, "job.lost", {"job_id": job_id}, job_id)
-        return {"lost": lost}
+        return result
 
     def _executor_only(self, uid: int) -> dict:
         user = self._user(uid)
