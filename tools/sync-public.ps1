@@ -59,20 +59,27 @@ try {
         if (-not (Get-ChildItem $_.FullName -Force)) { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
     }
 
-    # 5) 覆盖 client/ 内容（排除产物与缓存）
-    $excludeDirs = @('bin', 'dist', 'Microsoft')
-    & robocopy $client $tmp /E /XD @excludeDirs /XF '*.log' /NFL /NDL /NJH /NJS | Out-Null
+    # 5) 覆盖 client/ 内容（只带受版本控制的文件；产物/本机配置/日志一律不碰）
+    $excludeDirs = @('bin', 'dist', 'Microsoft', 'logs')
+    & robocopy $client $tmp /E /XD @excludeDirs /XF 'config.json' '*.log' '*.exe' /NFL /NDL /NJH /NJS | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy 失败（$LASTEXITCODE）" }
 
-    # 6) 安全闸：任何 lab/ docs/ 路径出现即中止
+    # 6) 安全闸：allowlist = client/ 的受控文件 + 镜像自身的 .github/.gitignore/.gitattributes。
+    #    任何不在名单里的外发内容（lab/、docs/、config.json、临时文件…）都会中止。
     & git add -A
-    $staged = & git -C $tmp status --porcelain
-    $leak = $staged | Where-Object { $_ -match '^\?\?\s+(lab|docs)/|\s(lab|docs)/' }
-    if ($leak) {
-        Write-Host '检测到不该外发的路径，已中止：' -ForegroundColor Red
-        $leak | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+    $allowed = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($f in @(& git -C $client ls-files)) { [void]$allowed.Add(($f -replace '\\', '/')) }
+    [void]$allowed.Add('.gitignore')
+    [void]$allowed.Add('.gitattributes')
+
+    $paths = @(& git -C $tmp diff --cached --name-only --diff-filter=ACMR)
+    $bad = @($paths | Where-Object { $_ -notlike '.github/*' -and -not $allowed.Contains($_) })
+    if ($bad.Count -gt 0) {
+        Write-Host '检测到不属于 client/ 的外发内容，已中止：' -ForegroundColor Red
+        $bad | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
         exit 1
     }
+    Write-Host ("[i] 外发内容校验通过：{0} 个文件" -f $paths.Count) -ForegroundColor Green
 
     Write-Host ''
     Write-Host '== 待推送的差异（前 40 行）==' -ForegroundColor Cyan
@@ -85,6 +92,11 @@ try {
     }
 
     if (-not $Message) { $Message = 'sync: client/ from monorepo ' + (Get-Date -Format 'yyyy-MM-dd') }
+    # 推送前再确认一次目标是公开镜像，而不是别的仓库
+    $originUrl = (& git -C $tmp remote get-url origin).Trim()
+    if ($originUrl -notmatch 'zju-ssh(\.git)?$') {
+        throw "临时克隆的 origin 不是公开镜像：$originUrl"
+    }
     & git -C $tmp commit -m $Message
     & git -C $tmp push origin HEAD
     if ($LASTEXITCODE -ne 0) { throw 'push 失败' }

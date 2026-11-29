@@ -99,8 +99,20 @@ zju-ssh-helper（私有，本仓库）
 3. 公开发版：本仓库打 tag → CI 跑门 + 打包 → 上传 Release。
    同步镜像：`tools/sync-public.ps1`。
 
-> ⚠️ 更新 `origin` 之前先确认：如果 `origin` 还指向公开仓库，一次 `git push` 就会把
-> `lab/` 和 `docs/` 推出去。**用 `tools/sync-public.ps1`，不要手动 push origin。**
+### 推送门禁（本地强制执行）
+
+- **一次性启用**：`powershell -File tools\install-hooks.ps1`
+  （设置 `core.hooksPath=.githooks`；每个 clone 要跑一次）。
+- `.githooks/pre-push`：
+  1. 目标是公开镜像（`zju-ssh`）→ **一律拒绝**，只能走 `tools/sync-public.ps1 -Push`；
+  2. 未知远端 + 提交根目录含 `lab/`、`docs/`、`tools/`、`.githooks/` → 拒绝；
+  3. 私有 `origin` → 放行。
+- `tools/sync-public.ps1` 是第二道闸：**allowlist** 只允许 `client/` 的受控文件进入镜像，
+  `lab/`、`docs/`、`config.json`、日志、临时文件一律中止。
+- 本地已**移除 `public` remote**；即使以后重新添加，pre-push 仍会拦住。
+
+> ⚠️ `origin` 是私有仓库（`zju-ssh-helper`），公开镜像是 `zju-ssh`（没有配置成 remote）。
+> 任何时候都不要手动 `git push` 到公开镜像。
 
 ---
 

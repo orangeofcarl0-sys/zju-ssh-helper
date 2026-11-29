@@ -1,0 +1,44 @@
+#!/bin/sh
+# pre-push gate — 私有 monorepo 绝不能推到公开镜像。
+#
+# 规则：
+#   1. 目标是公开镜像（zju-ssh，不是 zju-ssh-helper）→ 一律拒绝。
+#      公开镜像只能由 tools/sync-public.ps1 -Push 同步（它只带 client/）。
+#   2. 目标不是已知的私有仓库（例如新加了一个 fork/别名）→ 只有在该提交
+#      不含私有顶层目录（lab/ docs/ tools/ .githooks/）时才允许。
+#   3. 私有 origin → 正常放行。
+#
+# 运行时消息用 ASCII：hook 由 sh 输出，中文在 GBK 控制台会变乱码。
+#
+# 安装：tools/install-hooks.ps1（或 git config core.hooksPath .githooks）
+
+url="$2"
+
+block() {
+    echo "pre-push: $*" >&2
+    exit 1
+}
+
+case "$url" in
+    *zju-ssh-helper*) exit 0 ;;
+esac
+
+case "$url" in
+    *zju-ssh.git*|*:zju-ssh|*/zju-ssh)
+        block "refusing to push to the public mirror ($url). Use tools/sync-public.ps1 -Push instead."
+        ;;
+esac
+
+# Unknown remote: inspect every pushed commit; private top-level dirs are not allowed.
+while read -r local_ref local_oid remote_ref remote_oid; do
+    case "$local_oid" in
+        ""|0000000000000000000000000000000000000000) continue ;;
+    esac
+    for d in lab docs tools .githooks; do
+        if git ls-tree --name-only "$local_oid" | grep -qx "$d"; then
+            block "unknown remote $url: commit $local_oid contains private dir $d/. Use the private origin instead."
+        fi
+    done
+done
+
+exit 0
