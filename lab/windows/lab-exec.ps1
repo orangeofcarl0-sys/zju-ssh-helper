@@ -3,8 +3,11 @@
 # Runs as the non-admin local user `labrunner` via the LAB-Executor task.
 #
 # Transport:
-#   ssh.exe -N -L 17867:127.0.0.1:17867 labexec@127.0.0.1
-#   local TcpClient -> 127.0.0.1:17867 -> WSL labd-exec-tcp -> labd Unix socket
+#   ssh.exe -N -L 127.0.0.1:<free port>:/run/labd-exec/exec.sock labexec@<wsl>:2222
+#   local TcpClient -> that port -> WSL labd-exec-tcp -> labd Unix socket
+#
+# The local port is chosen per connection (LocalPort=0); 17867/17869 appear only
+# in old comments and are NOT the runtime value.
 #
 # Why not stdio over ssh?  Windows OpenSSH 9.5p2 does not forward redirected
 # stdin until EOF, which breaks bidirectional JSON-RPC.  The TCP tunnel is
@@ -27,9 +30,29 @@ function Write-Crash([string]$Message) {
     try {
         $path = Join-Path $LabHome "logs\lab-exec-crash.log"
         [IO.File]::AppendAllText($path,
-            ("[{0}] {1}`r`n" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message),
+            ("[{0}] [pid {1}] {2}`r`n" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $PID, $Message),
             [Text.Encoding]::UTF8)
     } catch { }
+}
+
+# Optional runtime config written by install-labexec.ps1.  Without it every value
+# below is a hardcoded constant, which made -LabHome / -WslPort impossible to honor.
+# Must run after Write-Crash exists (the catch uses it).
+$script:ConfigPath = Join-Path $PSScriptRoot "lab-exec.json"
+if (Test-Path -LiteralPath $script:ConfigPath) {
+    try {
+        $cfg = Get-Content -LiteralPath $script:ConfigPath -Raw | ConvertFrom-Json
+        if ($cfg.lab_home) { $LabHome = [string]$cfg.lab_home }
+        if ($cfg.wsl_host) { $HostName = [string]$cfg.wsl_host }
+        if ($cfg.wsl_port) { $Port = [int]$cfg.wsl_port }
+        if ($cfg.ssh_user) { $User = [string]$cfg.ssh_user }
+        if ($cfg.ssh_exe) { $SshExe = [string]$cfg.ssh_exe }
+        if ($cfg.worker_id) { $WorkerId = [string]$cfg.worker_id }
+    } catch {
+        # A malformed config must not take the executor down silently: the
+        # defaults above still work, and this line lands in the crash log.
+        Write-Crash ("lab-exec.json parse failed: " + $_.Exception.Message)
+    }
 }
 
 trap {
@@ -50,6 +73,13 @@ $script:currentJob = $null
 $script:currentProcess = $null
 $script:currentJobHandle = [IntPtr]::Zero
 $script:pendingFinish = $null
+# Output that could not be sent because the link died mid-job.  Kept until the
+# next successful Connect and sent *before* pendingFinish, otherwise labd sees a
+# finished job with an empty log (observed in the restart drill).
+$script:pendingOutput = $null
+# Bumped by labd on every hello; sent with executor.next so a half-dead older
+# connection can't steal a job and write it to its closed socket.
+$script:Session = 0
 
 $keyPath = Join-Path $LabHome "ssh\labexec_ed25519"
 $knownHosts = Join-Path $LabHome "ssh\known_hosts"
@@ -57,7 +87,7 @@ $logDir = Join-Path $LabHome "logs"
 $logFile = Join-Path $logDir "lab-exec.log"
 
 function Write-Log([string]$Message) {
-    $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
+    $line = "[{0}] [pid {1}] {2}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $PID, $Message
     try {
         if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
         Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8
@@ -170,6 +200,33 @@ function Send-Event([string]$Method, [hashtable]$Params) {
     }
 }
 
+function Send-OutputChunks([string]$JobId, [string]$Text) {
+    # labd 的 JSON-RPC 读取有 1 MB 单行上限（server.py），整份输出一次发会被直接
+    # 断开连接并静默丢掉全部日志。按 256 KB 分块；超过 32 MB 只发头尾，避免
+    # executor 把 GB 级输出全留在内存里。
+    $maxTotal = 32 * 1024 * 1024
+    if ($Text.Length -gt $maxTotal) {
+        $head = $Text.Substring(0, 1MB)
+        $tail = $Text.Substring($Text.Length - 1MB)
+        $Text = $head + "`r`n[output truncated at 32MB]`r`n" + $tail
+    }
+    $chunkSize = 256 * 1024
+    for ($i = 0; $i -lt $Text.Length; $i += $chunkSize) {
+        $n = [Math]::Min($chunkSize, $Text.Length - $i)
+        $res = Send-Event 'executor.output' @{
+            worker_id = $WorkerId
+            job_id = $JobId
+            chunk = $Text.Substring($i, $n)
+        }
+        if ($null -eq $res) { return 'retry' }     # 连接断了：保留，重连后补发
+        if ($res.ok -eq $false) {                  # 日志到顶 / 非本 worker：永久失败
+            Write-Log ("output rejected: " + $res.error)
+            return 'drop'
+        }
+    }
+    return 'sent'
+}
+
 function Connect {
     # A fixed local port can be stuck in TIME_WAIT or held by an orphan
     # tunnel from an earlier executor instance.  Use a fresh port each time.
@@ -184,6 +241,18 @@ function Connect {
         version = "0.1.0"
     }
     Write-Log ("connected: worker=" + $WorkerId + " log_dir=" + $hello.log_dir)
+    if ($null -ne $hello.session) { $script:Session = [int]$hello.session }
+    if ($script:pendingOutput) {
+        $po = $script:pendingOutput
+        $r = Send-OutputChunks $po.job_id $po.chunk
+        if ($r -eq 'retry') {
+            # Still disconnected: keep both the output and the finish for the next
+            # reconnect.  Sending finish first would mark the job done with no log.
+            return
+        }
+        $script:pendingOutput = $null
+        Write-Log ("sent deferred output for " + $po.job_id + " (" + $po.chunk.Length + " chars)")
+    }
     if ($script:pendingFinish) {
         Send-Event 'executor.finished' $script:pendingFinish | Out-Null
         $script:pendingFinish = $null
@@ -313,7 +382,7 @@ function Run-Job($job) {
         $winerr = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
         Write-Log ("job object assign=" + $assigned + " winerr=" + $winerr)
 
-        Send-Event 'executor.started' @{ job_id = $job.id; pid = $proc.Id } | Out-Null
+        Send-Event 'executor.started' @{ worker_id = $WorkerId; job_id = $job.id; pid = $proc.Id } | Out-Null
         Write-Log ("job " + $job.id + " started pid=" + $proc.Id + " mem=" + $memMb + "MB")
 
         $started = Get-Date
@@ -369,7 +438,13 @@ function Run-Job($job) {
         $chunk = $outText
         if ($errText) { $chunk += "[stderr] " + $errText }
         if ($chunk.Length -gt 0) {
-            Send-Event 'executor.output' @{ job_id = $job.id; chunk = $chunk } | Out-Null
+            $r = Send-OutputChunks $job.id $chunk
+            if ($r -eq 'retry') {
+                # Link died mid-job: keep the text and replay it right after the next
+                # hello (before pendingFinish), otherwise the job finishes with no log.
+                $script:pendingOutput = @{ job_id = $job.id; chunk = $chunk }
+                Write-Log ("output deferred (" + $chunk.Length + " chars)")
+            }
         }
         try { [IO.File]::WriteAllText((Join-Path $jobDir "stdout.log"), $outText, [Text.Encoding]::UTF8) } catch { }
         try { [IO.File]::WriteAllText((Join-Path $jobDir "stderr.log"), $errText, [Text.Encoding]::UTF8) } catch { }
@@ -432,7 +507,28 @@ function SelfTest {
 }
 
 # ---- main ----
+# 单实例锁：launcher 现在是"父进程 + 子进程执行器"，launcher 被外部杀掉时孤儿执行器
+# 会继续服务；5 分钟触发器会把 launcher 拉起来，不能再起第二个执行器。
+# 文件句柄随进程退出自动释放（被强杀也会释放），所以不需要清理陈旧锁。
+$script:LockPath = Join-Path $LabHome "logs\executor.lock"
+try {
+    New-Item -ItemType Directory -Force -Path (Join-Path $LabHome "logs") | Out-Null
+    $script:LockStream = [IO.File]::Open($script:LockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+} catch {
+    Write-Crash "another executor already holds $script:LockPath; exiting this instance"
+    exit 0
+}
 Write-Crash "main: start"
+# Decisive probe: this fires if the PowerShell engine exits on its own (including
+# `exit`).  If the process dies WITHOUT this line, it was terminated externally.
+Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action {
+    try {
+        $p = 'C:\ProgramData\lab\logs\lab-exec-crash.log'
+        [IO.File]::AppendAllText($p,
+            ("[{0}] [pid {1}] ENGINE EXITING LASTEXITCODE={2}`r`n" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $PID, $LASTEXITCODE),
+            [Text.Encoding]::UTF8)
+    } catch { }
+} | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot "LabExecNative.cs")
 Write-Crash "main: add-type done"
 
@@ -448,7 +544,9 @@ while ($true) {
         Write-Crash "main: connected"
         $backoff = 1
         if ($Once) {
-            $r = Invoke-Rpc 'executor.next' @{ worker_id = $WorkerId; timeout_sec = 10 }
+            $np = @{ worker_id = $WorkerId; timeout_sec = 10 }
+            if ($script:Session -gt 0) { $np.session = $script:Session }
+            $r = Invoke-Rpc 'executor.next' $np
             if ($r.job) { Run-Job $r.job }
             Write-Log ("once: job=" + ($r.job | ConvertTo-Json -Compress -Depth 6))
             Close-Rpc
@@ -457,7 +555,9 @@ while ($true) {
         }
         while ($true) {
             Write-Crash "main: next request"
-            $r = Invoke-Rpc 'executor.next' @{ worker_id = $WorkerId; timeout_sec = 30 }
+            $np = @{ worker_id = $WorkerId; timeout_sec = 30 }
+            if ($script:Session -gt 0) { $np.session = $script:Session }
+            $r = Invoke-Rpc 'executor.next' $np
             Write-Crash ("main: next returned job=" + [bool]$r.job)
             if ($r.job) { Run-Job $r.job }
         }

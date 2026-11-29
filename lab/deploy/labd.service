@@ -1,7 +1,9 @@
 [Unit]
 Description=labd lab orchestration daemon
 After=local-fs.target network.target
-RequiresMountsFor=/mnt/d
+# 以前是 RequiresMountsFor=/mnt/d：D 盘没挂上整机就不启动，连"查看状态"都做不到。
+# 现在 /mnt/d 缺失时 labd 照常启动，usage/disk 返回空并在日志里报错。
+Wants=local-fs.target network.target
 
 [Service]
 Type=simple
@@ -11,7 +13,10 @@ RestartSec=2
 User=root
 RuntimeDirectory=labd
 RuntimeDirectoryMode=0755
-NoNewPrivileges=false
+
+# 沙箱加固在可拆卸 drop-in 里（install-wsl.sh --harden）：
+#   /etc/systemd/system/labd.service.d/90-hardening.conf
+# 这样回滚只需删一个文件，不用恢复整个 unit。
 
 [Install]
 WantedBy=multi-user.target
