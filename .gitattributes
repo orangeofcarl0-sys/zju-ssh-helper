@@ -16,3 +16,4 @@ config.example.json text
 .gitignore text
 LICENSE text
 lab/deploy/*.conf text eol=lf
+*.py text eol=lf
