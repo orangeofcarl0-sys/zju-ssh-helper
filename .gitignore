@@ -14,10 +14,23 @@ config.json
 # ── Python ──
 __pycache__/
 *.pyc
+.venv/
 .pytest_cache/
 
 # ── 工作站侧产出 ──
 /lab/reports/
+*.local.md
+
+# ── 密钥与部署秘密（只放公钥与说明）──
+*.key
+*.pem
+*.ed25519
+*.pub
+
+# ── 构建产物 / 编辑器 ──
+node_modules/
+.vscode/
+.idea/
 
 # 注：本仓库自 2026-11 起为**私有** monorepo，docs/ 下的运维文档
 # （真实 IP / 账户 / 机器名）随仓库入库，不再单独忽略。
