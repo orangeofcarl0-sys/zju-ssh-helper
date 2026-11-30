@@ -1,136 +1,104 @@
-# 工作站 MCP 快速配置卡（组员版）
+# 工作站 MCP 快速配置卡
 
-> 第一次配置看这一页；完整说明见 [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
-> 目标：30 分钟内让 agent 成功调用 `lab_workstation` 并跑完一个 `print(12345)`。
+> **受众**：第一次配置的组员。
+> **目标**：30 分钟内让 agent 调通 `lab_workstation`，并跑完一个 `print(12345)`。
+> **完整步骤**：[`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
+> **字段/排错**：[`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
+>
+> **最后核对**：2026-11-30（`lab-mcp 0.2.0` / `labd 0.1.0`）。
 
 ## 0. 先确认
 
-- [ ] 你有**个人**工作站 Linux 账户（不是 `publicuser`、不是 `a`）。
-- [ ] 你的机器能访问 `192.0.2.10:2222`（校内/VPN）。
+- [ ] 你有**个人** Linux 账户（不是共享账户，不是管理员账户）。
+- [ ] 你的机器能访问 `<LAB_HOST>:2222`（校内/VPN）。
 - [ ] Windows 有 `ssh.exe`：`ssh -V`。
 - [ ] 有 Python 3.9+：`py -3 --version`。
-- [ ] 你从仓库 `lab-mcp/`（或管理员发的 group zip）运行过安装器：
-      `.\install.ps1 -User <你的Linux用户名>` / `./install.sh --user <你的Linux用户名>`。
-- [ ] 你从管理员私下拿到了 `config.local.json`，放在仓库根 `group/`（zip 方式已内置）。
+- [ ] 你拿到了工具（仓库 `lab-mcp/` 或 `group-<ver>.zip`）和 `config.local.json`。
 
-## 1. 生成专用 key（只做一次）
+## 1. 四步
 
-Windows PowerShell：
+### ① 生成专用 key（只做一次）
 
 ```powershell
 ssh-keygen -t ed25519 -a 100 -f "$env:USERPROFILE\.ssh\lab_ed25519" -C "$env:USERNAME@$env:COMPUTERNAME"
 ```
 
-Linux/macOS：
+口令**直接回车留空**。只把 `lab_ed25519.pub` 发给管理员，并用另一个渠道核对
+`SHA256:` 前 8 位。
+
+### ② 预置 known_hosts
+
+先核对指纹（问管理员），确认后：
+
+```powershell
+ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o StrictHostKeyChecking=accept-new `
+    <LAB_USER>@<LAB_HOST> "echo HOSTKEY_OK"
+```
+
+### ③ 先测裸 SSH 和 labd
+
+```powershell
+ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes `
+    <LAB_USER>@<LAB_HOST> "echo LAB_OK; id"
+
+ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes `
+    <LAB_USER>@<LAB_HOST> "/opt/lab/bin/labd-client --call hello '{}'"
+```
+
+期望：`LAB_OK` + 你的 uid；`hello` 返回 `"ok": true`。**这两步不过，不要配 MCP。**
+
+### ④ 安装并接入客户端
+
+```powershell
+cd lab-mcp
+.\install.ps1 -User <LAB_USER>
+```
+
+macOS / Linux：
 
 ```bash
-ssh-keygen -t ed25519 -a 100 -f ~/.ssh/lab_ed25519 -C "$(whoami)@$(hostname)"
+cd lab-mcp
+./install.sh --user <LAB_USER>
 ```
 
-你会得到：
+安装器读取 `../group/config.local.json`、校验 `SHA256SUMS.txt`，生成 `mcp-config.json`。
+把其中的 `mcpServers` 合并进客户端配置，重启客户端。
 
-- `lab_ed25519`：**私钥，永不外发**；
-- `lab_ed25519.pub`：公钥，交给管理员。
+- Codex：`%USERPROFILE%\.codex\config.toml` → `[mcp_servers.lab]`
+- ZCode：`%USERPROFILE%\.zcode\cli\config.json` → `mcp.servers.lab`
+- Claude Code：项目根 `.mcp.json` → `mcpServers.lab`
 
-## 2. 交公钥 + 核对指纹
+## 2. 本地自测（可选但强烈建议）
 
 ```powershell
-ssh-keygen -lf "$env:USERPROFILE\.ssh\lab_ed25519.pub"
+$env:LAB_HOST='<LAB_HOST>'; $env:LAB_PORT='2222'; $env:LAB_USER='<LAB_USER>'
+$env:LAB_KEY="$env:USERPROFILE\.ssh\lab_ed25519"
+$env:LAB_REMOTE_CLIENT='/opt/lab/bin/labd-client'
+
+'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' |
+  py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" |
+  ConvertFrom-Json | ForEach-Object { $_.result.tools.name }
 ```
 
-把 **`.pub` 文件**发给管理员，并通过另一个渠道（当面/语音）念
-`SHA256:` 后前 8 位。管理员核对后登记到你的账户。
+期望四行：`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage`。
 
-> **口令必须留空**：MCP 固定用 `-i <key> -o BatchMode=yes -o IdentitiesOnly=yes`，
-> 不弹口令、也不读 ssh-agent（Windows 的 ssh-agent 帮不上）。
-> 带 passphrase 的 key 在 MCP 里会稳定认证失败——用无口令专用 key + 严格文件权限。
+> Git Bash 会改写 `LAB_REMOTE_CLIENT`；请用 PowerShell，或加 `MSYS2_ENV_CONV_EXCL='*'`。
 
-## 3. 先测裸 SSH（MCP 之前）
+## 3. 第一次对话
 
-第一次连接会问 host key；先向管理员核对指纹，再输入 `yes`。
+> 调用 `lab_workstation`，告诉我队列、执行器、GPU 和磁盘余量。
 
-```powershell
-ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" <你的Linux用户名>@192.0.2.10 "echo LAB_OK; id"
-```
+再跑冒烟作业：
 
-期望看到 `LAB_OK` 和你的 uid。
+> 用 `lab_job` 提交一个 python 作业：`kind=python`，
+> `argv=["<PYTHON_BASE>","-c","print(12345)"]`，
+> `cwd="<DATA_ROOT_WIN>/<你的用户名>"`，`class=cpu`，`timeout_sec=60`，
+> `resources={cpu_slots:1, mem_mb:512, gpu:0}`。
+> 拿到 job_id 后用 get 和 logs 跟到结束，报退出码和日志原文。
 
-再测 labd：
+成功标志：`done`、退出码 0、日志 `12345`。
 
-```powershell
-ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" <你的Linux用户名>@192.0.2.10 "/opt/lab/bin/labd-client --call hello '{}'"
-```
-
-期望返回 `"ok": true` 和你的 `uid`。
-
-**这一步不通，不要配 MCP。**
-
-## 4. 填 MCP 配置
-
-### ZCode
-
-`C:\Users\<你>\.zcode\cli\config.json`：
-
-```json
-{
-  "mcp": {
-    "servers": {
-      "lab": {
-        "command": "py",
-        "args": ["-3", "C:\\Users\\<你>\\AppData\\Local\\lab-mcp\\lab_mcp.py"],
-        "env": {
-          "LAB_HOST": "192.0.2.10",
-          "LAB_PORT": "2222",
-          "LAB_USER": "<你的Linux用户名>",
-          "LAB_KEY": "C:\\Users\\<你>\\.ssh\\lab_ed25519",
-          "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client"
-        }
-      }
-    }
-  }
-}
-```
-
-- 已有 `mcp.servers` 时**合并**，不要覆盖整个文件。
-- `LAB_KEY` 是私钥**路径**，不是内容；必须是绝对路径。
-- `py` 不在 PATH 时，`command` 换成 Python 绝对路径，`args` 只留脚本路径。
-- 改完**重启客户端**。
-
-### Claude Code / Codex
-
-Claude Code 用 `.mcp.json` 的 `mcpServers.lab`；Codex 用
-`~/.codex/config.toml` 的 `[mcp_servers.lab]`。
-
-Codex 桌面版也可以图形化添加：`Ctrl+,` → 搜 `MCP` → **MCP 服务器** →
-**添加 → 添加 MCP 服务器**，名称 `lab`、类型 `STDIO`、命令 `py`、参数
-`-3 <lab_mcp.py 路径>`，其余环境变量同上。保存后新建对话，应出现
-`mcp__lab__lab_workstation` 等工具。
-
-> 如果 Codex 日志报 `timed out awaiting tools/list after 30s`，先确认
-> `lab_mcp.py` 是 **0.2.0 或更新**（修了 Windows GBK stdout；0.2.0 起连接信息只走 env）。
-
-完整模板见 [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §4.5。
-
-## 5. 验证
-
-```powershell
-@'
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
-{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
-'@ | py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py"
-```
-
-看到 `initialize` 和四个工具后，重启客户端，对 agent 说：
-
-> 调用 `lab_workstation`，告诉我队列、执行器、磁盘。
-
-再跑一个冒烟作业：
-
-> 用 lab_plan 评估一个 60 秒的 Python 小任务；如果建议远端，就提交
-> `<PYTHON_BASE> -c "print(12345)"`，cwd 用我的目录，
-> timeout 60 秒，然后告诉我 job_id 和结果。
-
-## 6. 四个工具速查
+## 4. 四个工具
 
 | 工具 | 用途 | 关键点 |
 |---|---|---|
@@ -139,26 +107,23 @@ Codex 桌面版也可以图形化添加：`Ctrl+,` → 搜 `MCP` → **MCP 服�
 | `lab_job` | 提交/查询/日志/取消 | 作业 JSON 用 Windows 路径；设置 `timeout_sec` |
 | `lab_usage` | 用量/磁盘 | `scan=true` 很慢，别频繁扫 |
 
-## 7. 最常见的 5 个错误
+## 5. 最常见的 5 个错误
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| `Permission denied (publickey)` | 用户/ key 路径/ 公钥未登记 | 核对 `LAB_USER`、`LAB_KEY`；重跑 §3 |
-| `Connection closed by remote host` | 服务端 sshd/WSL 异常 | 找管理员；换 key 没用 |
-| 客户端看不到 `lab` 工具 | 配置语法/路径/没重启 | 跑 §5 的本地 stdio 测试 |
-| `策略拒绝：cwd...` | 不在允许的根目录，或用了 Linux 路径 | 改 `<DATA_ROOT_WIN>\<你>\...`（别人的目录只告警，不拒绝） |
+| `Permission denied (publickey)` | 用户/key 路径/公钥未登记 | 核对 `LAB_USER`、`LAB_KEY`；按手册 §3 确认公钥已登记，再重跑 §1③ |
+| `Host key verification failed` | 没预置 known_hosts | 回 §1②，先核对指纹 |
+| 客户端看不到 `lab` 工具 | 配置语法/路径/没重启 | 跑 §2 本地自测 |
+| `策略拒绝：cwd...` | 不在允许的根目录，或用了 WSL 路径 | 改 `<DATA_ROOT_WIN>\<你>\...` |
 | 作业立刻 failed | 脚本路径/环境/权限 | `lab_job logs` 看最后 200 行 |
 
-## 8. 三条红线
+完整 F1–F12：[`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §6。
+
+## 6. 三条红线
 
 1. **私钥不进 MCP 配置、聊天、仓库、共享盘。**
 2. **不共用 key；一个设备一把，丢失立即吊销。**
 3. **不把密码/token/敏感数据写进 `argv`/`env`/`cwd`。**
 
-另外：MATLAB 仍用 `labctl run matlab`；不要用 `publicuser` 跑个人任务；
+另外：MATLAB 用 `labctl run matlab`；不要用共享账户跑个人任务；
 MCP 不能 sudo、不能恢复误删、不能上传本地文件。
-
----
-
-完整版：[`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)
-身份/密钥协定：[`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)

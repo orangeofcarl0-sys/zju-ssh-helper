@@ -1,10 +1,12 @@
 # 发布流程（RELEASE）
 
-客户端仍在单仓库 `zju-ssh-helper` 内，但**不再同步公开镜像**：
-`orangeofcarl0-sys/zju-ssh` 已归档，历史 Release 仍可下载，后续版本只随组内仓库/zip 分发。
+客户端在单仓库 `zju-ssh-helper` 的 `client/` 内，**不再同步公开镜像**：
+`orangeofcarl0-sys/zju-ssh` 已归档，历史 Release 仍可下载；后续版本只随组内仓库/zip 分发。
 
-发布仍受**三道门**约束，全部通过才能打包分发。规则正则以
-[release/release-gate.ps1](release/release-gate.ps1) 为唯一事实源，本文只描述、不复制。
+发布受**三道门**约束，全部通过才能打包分发。规则正则以
+[`release/release-gate.ps1`](release/release-gate.ps1) 为唯一事实源，本文只描述、不复制。
+
+---
 
 ## 三道门
 
@@ -20,18 +22,22 @@
 powershell -NoProfile -File release\release-gate.ps1 -ReleaseTag v<新版本>
 ```
 
+---
+
 ## 隐私门扫什么
 
-- **通用规则**（公开树里保留）：一切私网地址（10.x / 192.168.x / 172.16–31.x）、
+- **通用规则**（公开树里保留）：私网地址（10.x / 192.168.x / 172.16–31.x）、
   电子邮箱、SSH 公钥体、私钥材料、密码字面量、疑似 DPAPI 密文的长 base64、
   `C:\Users\<name>`、`DESKTOP-*`、内部凭据文件引用。
-- **精确规则**（不入库）：真实工作站地址、机器名、内部账号名等放在
+- **精确规则**（不入库）：真实工作站地址、机器名、内部账户名等放在
   `group/privacy.local.json`；本地过门时自动追加，CI/公开环境没有该文件。
 
 文档示例一律使用 RFC 5737 保留段（如 `192.0.2.10`）或 `<LAB_HOST>` 占位符。
 
-人工清单（脚本末尾会再次提醒，需发布者逐条心证）：
+人工清单（脚本末尾会再次提醒，需发布者逐条确认）：
 真实姓名/学号/工号/房间号/群号/截图未混入；两平台包解压可用。
+
+---
 
 ## 版本号出现位置（发版前统一改，§2 会核对）
 
@@ -39,6 +45,10 @@ powershell -NoProfile -File release\release-gate.ps1 -ReleaseTag v<新版本>
 2. `zju-ssh.sh` → `TOOL_VERSION`
 3. `README.md` 首行 `> vX.Y.Z`
 4. `zju-ssh-gui.ps1` XAML `verText` 占位文本（运行时以 `Get-ToolVersion` 为准）
+
+根 README 的 footer 也声明版本，由 `tools/doc-lint.ps1` 校验。
+
+---
 
 ## 发布步骤
 
@@ -54,19 +64,30 @@ powershell -NoProfile -File release\release-gate.ps1 -ReleaseTag v<新版本>
 
 不再有 GitHub Release 工作流；`dist/` 已 gitignore，产物只用于分发。
 
+---
+
 ## 组内分发（客户端）
 
-- **仓库**：组员 clone `zju-ssh-helper`（当前 private，未来 public），直接用 `client/`；
-- **zip**：管理员跑 `release/package.ps1`，把两个平台的 zip + `SHA256SUMS.txt` 私下发出；
-- 组员按 [README](README.md)「快速开始」解压/运行，反馈附 `doctor` 一键诊断。
+| 方式 | 适用 | 做法 |
+|---|---|---|
+| 仓库 | 长期成员 | clone `zju-ssh-helper`（当前 private，未来 public），直接用 `client/` |
+| zip | 临时/外部成员 | 管理员跑 `release/package.ps1`，把两个平台的 zip + `SHA256SUMS.txt` 私下发出 |
 
-MCP 工具在仓库根 `lab-mcp/`，与客户端分开分发；见 [`../lab-mcp/README.md`](../lab-mcp/README.md)。
+组员按 [`README.md`](README.md)「快速开始」解压/运行，反馈附 `doctor` 一键诊断。
+MCP 工具在仓库根 `lab-mcp/`，与客户端分开分发；见
+[`../lab-mcp/README.md`](../lab-mcp/README.md)。
 
-## 公开仓库
+---
+
+## 公开仓库与回滚
 
 - `orangeofcarl0-sys/zju-ssh` 已归档，**不再推送**；不要手动 `git push` 到它。
 - 本仓库未来计划 public；只有 `group/` 是私有的（已 gitignore）。
 - 改可见性之前先跑 `tools/public-privacy.ps1`，blocker 必须清零。
+- 发布包有问题时：撤回 zip、在组内公告，修复后升 patch 版本重发；不要覆盖同名 zip
+  而不改哈希。
+
+---
 
 ## 转正条件（组内）
 
