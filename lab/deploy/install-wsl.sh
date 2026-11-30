@@ -17,6 +17,7 @@ PUBKEY=""
 ADMIN_USER="${SUDO_USER:-$(id -un)}"
 LAB_ROOT="/mnt/lab-data"
 LAB_ROOT_WINDOWS='D:\lab-data'
+LAB_HOME_WIN='C:\ProgramData\lab'
 PY_BASE='D:\Python\python.exe'
 PY_ENVS='C:\Users\Public\.conda\envs'
 MATLAB='C:\Program Files\MATLAB\R2024b\bin\matlab.exe'
@@ -105,6 +106,14 @@ render_config() {
     "envs": "$(json_escape "$PY_ENVS")"
   },
   "matlab": "$(json_escape "$MATLAB")",
+  "policy": {
+    "allowed_roots": [
+      "$(json_escape "$LAB_ROOT_WINDOWS")",
+      "$(json_escape "$LAB_HOME_WIN")",
+      "$(json_escape "$LAB_ROOT")",
+      "/tmp"
+    ]
+  },
   "retention": {"jobs_days": 30, "events_days": 14, "keep_last": 200}
 }
 EOF
