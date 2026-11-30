@@ -133,6 +133,9 @@ README.md                     项目地图（先看这个）
   `tools/public-privacy.ps1`，blocker 必须为 0。
 - 改文档后跑 `tools/doc-lint.ps1`；它会检查版本、校验和、过期路径、MCP JSON
   与相对链接。
-- 截图会过期：GUI 改版后重新截 `images/onboarding/`，别让读者对着旧界面找按钮。
+- 截图会过期，而且截图里的账号/地址/路径**不会被文本审计发现**：新增截图必须先脱敏；
+  旧 `images/onboarding/` 已移除，不要从历史提交里恢复。
+- Git 历史也是文本审计的盲区：改可见性前用 `git log -S`/路径审计确认历史里没有
+  私有值、私有文档和泄露截图。
 - 历史记录（`P1-STATUS.md`、`group/ops/`）可以保留旧版本号/日期，但要标明
   「快照」；不要把历史数字当成当前值。

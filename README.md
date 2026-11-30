@@ -143,7 +143,8 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
   .\tools\public-privacy.ps1 -WarnOnly  # 只报告
   ```
 
-- 当前审计 **0 blockers**；改可见性前重跑并保持 0。
+- 当前**工作树文本**审计 **0 blockers**；改可见性前还要确认截图与 Git 历史
+  （文本审计扫不到图片，也不扫历史提交）。
 - 旧的公开镜像 `orangeofcarl0-sys/zju-ssh` 已归档：历史 Release 仍可下载，
   后续版本只随本仓库/组内 zip。
 
