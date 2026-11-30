@@ -1,7 +1,8 @@
 # zju-ssh-helper
 
 > 课题组工作站的**一套东西**：客户端 SSH 助手 + `lab-mcp` + 站侧编排层 + 组内接入文档。
-> **单仓库**，当前 private，**未来计划 public**；只有 `group/` 里的真实连接信息是私有的（不入库）。
+> **工具单仓库**（`client/` / `lab-mcp/` / `lab/`），当前 private，**未来计划 public**；
+> 组内私有值放在独立私有仓库 `orangeofcarl0-sys/zju-ssh-group`，clone 到 `group/`（主仓库 gitignore）。
 
 ---
 
@@ -13,9 +14,10 @@
 | **`lab-mcp/`** | 公开 MCP 工具：`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage`；纯环境变量，无隐私 | 组员的 agent |
 | **`lab/`** | 站侧：`labd` 队列、Windows 执行器、部署脚本、单测 | 工作站管理员 |
 | **`docs/`** | 接入手册、prompt、身份协定、网络调研、运维记录 | 组员 / 管理员 |
-| **`group.example/`** | 私有 `group/` 的模板（真实 config / denylist 不入库） | 管理员 |
+| **`group.example/`** | 私有 `zju-ssh-group` 仓库的模板/入口（真实值不在主仓库） | 管理员 |
+| **`group/`** | 私有仓库 `zju-ssh-group` 的 clone（gitignored） | 管理员 / 组员 |
 
-`client/` 和 `lab-mcp/` 是公开工具；`lab/` 是站侧代码；`group/` 是唯一私下分发的部分。
+`client/` 和 `lab-mcp/` 是公开工具；`lab/` 是站侧代码；`group/` 是独立私有仓库的 clone。
 
 ```
 用户笔记本                                        工作站
@@ -50,7 +52,7 @@ zju-ssh-helper/
 ├── group.example/               # 私有 group/ 的模板（提交）
 │   ├── README.md
 │   └── privacy.example.json
-├── group/                       # gitignored：真实 host/port、denylist、private.md、ops/
+├── group/                       # 私有仓库 zju-ssh-group 的 clone（gitignored）
 ├── docs/                        # 文档（成员手册 + 管理员设计/状态）
 │   ├── INDEX.md
 │   ├── MCP-ONBOARDING-MANUAL.md / MCP-QUICKSTART.md / MCP-MEMBER-GUIDE.md
@@ -72,7 +74,8 @@ zju-ssh-helper/
 ## 组内接入（三步）
 
 1. **拿工具**：clone 本仓库（当前 private，未来 public），或收管理员发的 `group-<ver>.zip`；
-2. **拿配置**：向管理员私下索取 `config.local.json`，放到仓库根的 `group/`（zip 方式已内置）；
+2. **拿配置**：把私有仓库 `orangeofcarl0-sys/zju-ssh-group` clone 到 `group/`
+   （`git clone ... group`）；没有权限就收管理员发的 `group-<ver>.zip`；
 3. **安装**：
 
    ```powershell
@@ -88,7 +91,8 @@ zju-ssh-helper/
 把它合并进 MCP 客户端配置后重启。`-Test` / `--test` 可顺手跑一次 `hello`。
 
 **配置集中**：工作站地址/端口只存在于 `group/config.local.json`；成员不手抄，改地址只改这一处。
-`group/` 已被 gitignore，**必须自行备份**；模板见 [`group.example/README.md`](group.example/README.md)。
+`group/` 是独立私有仓库 `zju-ssh-group` 的 clone，主仓库已 gitignore；入口见
+[`group.example/README.md`](group.example/README.md)。
 
 更详细的手册见 [`docs/MCP-ONBOARDING-MANUAL.md`](docs/MCP-ONBOARDING-MANUAL.md)。
 
@@ -112,18 +116,17 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
 ## 公开计划（重要）
 
 - 本仓库当前是 **private**，未来计划 public。
-- **只有 `group/` 是私有的**：真实 IP、机器名、内部账号、运维记录都放那里；它被
-  `.gitignore` 忽略，只能私下分发/备份。
+- **私有值不在主仓库**：真实 IP、机器名、内部账号、运维记录在独立私有仓库
+  `orangeofcarl0-sys/zju-ssh-group`；主仓库只把它的 clone 放在 gitignored 的 `group/`。
 - `tools/public-privacy.ps1` 扫描**跟踪文件 + 未跟踪但未忽略的文件**，用通用规则 +
-  `group/privacy.local.json` 的精确规则列出 public 前还需脱敏/迁移的内容：
+  `group/privacy.local.json` 的精确规则检查：
 
   ```powershell
   .\tools\public-privacy.ps1            # 有 blocker 时退出码非 0
   .\tools\public-privacy.ps1 -WarnOnly  # 只报告
   ```
 
-- **审计没有清零之前，不要改变仓库可见性。** 当前已知待清理：`docs/` 里的真实地址/账号、
-  `group/ops/`（已移出公开树）、`P1-STATUS.md`、`lab/deploy` 的机器路径。
+- 当前审计 **0 blockers**；改可见性前重跑并保持 0。
 - 旧的公开镜像 `orangeofcarl0-sys/zju-ssh` 已归档：历史 Release 仍可下载，后续版本只随本仓库/组内 zip。
 
 ---

@@ -16,7 +16,7 @@
 | 2 | [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) | 30 分钟 | **照着做**，逐步 + 截图 + 每步期望输出 |
 | 3 | [`ONBOARDING-PROMPT.md`](ONBOARDING-PROMPT.md) | 1 分钟 | 懒人路线：把 prompt 粘给 agent，它替你跑 |
 | 4 | [`../lab-mcp/README.md`](../lab-mcp/README.md) | 2 分钟 | MCP 工具本体与安装器（纯 env，无隐私） |
-| 5 | [`../group.example/README.md`](../group.example/README.md) | 2 分钟 | 私有 `group/` 配置怎么创建/领取 |
+| 5 | [`../group.example/README.md`](../group.example/README.md) | 2 分钟 | 私有 `zju-ssh-group` 仓库怎么 clone/领取 |
 | 6 | [`P1-STATUS.md`](P1-STATUS.md) §踩坑 | 排错时 | 已踩过的坑和对应处理 |
 
 ## 我是组员，日常使用
@@ -38,7 +38,7 @@
 | 打公开工具 zip / 组内私有 zip | [`../tools/build-lab-mcp.ps1`](../tools/build-lab-mcp.ps1) / [`../tools/build-group.ps1`](../tools/build-group.ps1) |
 | public 前隐私审计 | [`../tools/public-privacy.ps1`](../tools/public-privacy.ps1) |
 | 当前阶段做到哪、还欠什么 | [`P1-STATUS.md`](P1-STATUS.md) |
-| 本机运维笔记（工作站清单/交接） | 私有 `../group/ops/`（不入库，仅管理员本机） |
+| 本机运维笔记（工作站清单/交接） | 私有 `zju-ssh-group` 仓库的 `ops/`（clone 到 `../group/ops/`） |
 | 网络方案为什么这么选 | [`NETWORK-ACCESS-RESEARCH.md`](NETWORK-ACCESS-RESEARCH.md) |
 
 ## 文档之间的关系
@@ -52,7 +52,7 @@ MCP-QUICKSTART.md          一页速览（先看这个判断要不要往下读�
 MCP-MEMBER-GUIDE.md        完整叙述版（口径最全，适合当参考书，不适合照着做）
 MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md   身份/密钥的正式协定（有约束力）
 NETWORK-ACCESS-RESEARCH.md 接入方案的调研与取舍（决策依据）
-group/ops/                 本机运维笔记（不入库，仅管理员本机）
+zju-ssh-group/ops/         本机运维笔记（私有仓库，clone 到 group/ops/）
 ```
 
 ## 维护约定

@@ -33,9 +33,9 @@ node_modules/
 .idea/
 .zcode/
 
-# ── 组内私有配置（不入库）──
-# group/ 放真实 host/port、精确隐私 denylist、真机运维记录；
-# 仓库只提交 group.example/ 模板。group/ 需自行备份。
+# ── 组内私有配置（独立私有仓库，不入库）──
+# group/ 是 orangeofcarl0-sys/zju-ssh-group 的 clone；
+# 主仓库只提交 group.example/ 模板，真实 host/port/ops 全在私有仓库。
 /group/
 
 # lab-mcp / group 打包产物
