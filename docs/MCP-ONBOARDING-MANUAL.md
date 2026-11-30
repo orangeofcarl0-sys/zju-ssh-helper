@@ -100,7 +100,7 @@ macOS / Linux：
 
 ```bash
 cd lab-mcp
-./install.sh --user <LAB_USER>
+bash install.sh --user <LAB_USER>
 ```
 
 安装器会校验 `SHA256SUMS.txt`、把 `lab_mcp.py` 复制到本机可写目录，并生成
@@ -254,7 +254,7 @@ cd lab-mcp
 
 ```bash
 cd lab-mcp
-./install.sh --user <LAB_USER>
+bash install.sh --user <LAB_USER>
 ```
 
 安装器会：

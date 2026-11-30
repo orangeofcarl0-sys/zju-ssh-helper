@@ -59,7 +59,7 @@
 
    ```bash
    cd lab-mcp
-   ./install.sh --user <你的Linux用户名>       # macOS / Linux
+   bash install.sh --user <你的Linux用户名>       # macOS / Linux
    ```
 
 安装器会校验 `lab_mcp.py`、复制到本机可写目录、生成 `mcp-config.json`。把它合并进

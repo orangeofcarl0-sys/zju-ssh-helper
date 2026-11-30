@@ -92,11 +92,14 @@ zju-ssh.ps1 up / down   # 手动启停隧道
 ### macOS / Linux
 
 ```bash
-./zju-ssh.sh init            # 询问账户、工作站地址、上网账号，写入 ssh 配置
-./zju-ssh.sh install-task    # 开机自动建立隧道（macOS=LaunchAgent / Linux=systemd --user）
-./zju-ssh.sh doctor
+bash zju-ssh.sh init            # 询问账户、工作站地址、上网账号，写入 ssh 配置
+bash zju-ssh.sh install-task    # 开机自动建立隧道（macOS=LaunchAgent / Linux=systemd --user）
+bash zju-ssh.sh doctor
 ssh zju
 ```
+
+> zip 解压后 `zju-ssh.sh` 可能没有执行位；上面用 `bash` 调用，若要 `./zju-ssh.sh`
+> 先 `chmod +x zju-ssh.sh`。
 
 ---
 

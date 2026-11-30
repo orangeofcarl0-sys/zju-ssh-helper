@@ -43,15 +43,18 @@ foreach ($f in $required) {
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Force -Path $OutDir | Out-Null }
 $stage = Join-Path $OutDir '_stage-lab-mcp'
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $stage | Out-Null
+# Keep a top-level lab-mcp/ folder so the archive layout matches the repo and
+# the group zip (both use `cd lab-mcp`), instead of spilling files at zip root.
+$lmStage = Join-Path $stage 'lab-mcp'
+New-Item -ItemType Directory -Force -Path $lmStage | Out-Null
 foreach ($f in $required) {
-    Copy-Item -LiteralPath (Join-Path $src $f) -Destination (Join-Path $stage $f) -Force
+    Copy-Item -LiteralPath (Join-Path $src $f) -Destination (Join-Path $lmStage $f) -Force
 }
 $tests = Join-Path $src 'tests'
 if (Test-Path -LiteralPath $tests) {
-    Copy-Item -LiteralPath $tests -Destination (Join-Path $stage 'tests') -Recurse -Force
+    Copy-Item -LiteralPath $tests -Destination (Join-Path $lmStage 'tests') -Recurse -Force
 }
-Get-ChildItem -LiteralPath $stage -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue |
+Get-ChildItem -LiteralPath $lmStage -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
 $zip = Join-Path $OutDir ("lab-mcp-{0}.zip" -f $version)
@@ -67,5 +70,6 @@ Write-Host ("[i] lab-mcp {0}" -f $version)
 Write-Host ("[i] {0}  {1:N0} bytes" -f $zip, (Get-Item -LiteralPath $zip).Length)
 Write-Host ("[i] sha256 {0}" -f $zipHash)
 Write-Host '[i] contents:'
-Get-ChildItem -LiteralPath $src -File | Where-Object { $required -contains $_.Name } | ForEach-Object { Write-Host ("     {0}" -f $_.Name) }
-if (Test-Path -LiteralPath $tests) { Write-Host '     tests/' }
+Write-Host '     lab-mcp/'
+Get-ChildItem -LiteralPath $src -File | Where-Object { $required -contains $_.Name } | ForEach-Object { Write-Host ("     lab-mcp/{0}" -f $_.Name) }
+if (Test-Path -LiteralPath $tests) { Write-Host '     lab-mcp/tests/' }

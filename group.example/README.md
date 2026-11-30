@@ -63,7 +63,7 @@ macOS / Linux：
 
 ```bash
 cd lab-mcp
-./install.sh --user <LAB_USER>
+bash install.sh --user <LAB_USER>
 ```
 
 安装器读取 `../group/config.local.json`，校验 `lab_mcp.py`，把工具复制到本机可写目录，

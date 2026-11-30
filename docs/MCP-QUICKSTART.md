@@ -58,7 +58,7 @@ macOS / Linux：
 
 ```bash
 cd lab-mcp
-./install.sh --user <LAB_USER>
+bash install.sh --user <LAB_USER>
 ```
 
 安装器读取 `../group/config.local.json`、校验 `SHA256SUMS.txt`，生成 `mcp-config.json`。

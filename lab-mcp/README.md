@@ -67,10 +67,13 @@ cd lab-mcp
 
 ```bash
 cd lab-mcp
-./install.sh --user <LAB_USER>
+bash install.sh --user <LAB_USER>
 ```
 
 默认装到 `${XDG_DATA_HOME:-$HOME/.local/share}/lab-mcp/`。
+
+> zip 在 Windows 上打包可能丢失 Unix 执行位；用 `bash install.sh` 可避免
+> `Permission denied`（或在解压目录 `chmod +x install.sh`）。
 
 ### 没有组内配置时
 
