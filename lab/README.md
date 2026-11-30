@@ -1,14 +1,13 @@
-﻿# lab/ — 工作站编排层
+# lab/ — 工作站编排层
 
 > 本目录是 `zju-ssh-helper` monorepo 的子树。下面所有命令都假设 **`cd lab`**，
 > 否则 `bin/labd`、`deploy/install-wsl.sh` 这类相对路径会找不到。
 
-课题组工作站的轻量编排层。设计文档见
-[`../docs/ops/LAB-ORCHESTRATION-PLAN.md`](../docs/ops/LAB-ORCHESTRATION-PLAN.md)（内部文档，不入公开库）。
+课题组工作站的轻量编排层。设计文档在私有 `group/ops/LAB-ORCHESTRATION-PLAN.md`（不入库，仅管理员本机查看）。
 
 定位：
 
-- `/mnt/d/lab-data` 是唯一主工作区；软性管理，不迁移、不做硬隔离。
+- `<DATA_ROOT>` 是唯一主工作区；软性管理，不迁移、不做硬隔离。
 - `labd`（WSL，root）负责队列、策略、事件、审计、清道夫。
 - `lab-exec`（Windows，非管理员 `labrunner`）通过 SSH 主动向 `labd` 拉取作业，用 Job Object 执行。
 - `lab-mcp`（用户本机，仓库根 [`../lab-mcp/`](../lab-mcp/)）负责本地资源探测、放置决策和 MCP 工具面。
@@ -67,7 +66,7 @@ WSL（先装到临时目录或 `/opt/lab`）：
 sudo -n python3 bin/labd --db /tmp/labd-test.db --socket /tmp/labd.sock --log-dir /tmp/labd-logs
 # 另一个终端：
 python3 bin/labd-client --call hello '{}'
-python3 bin/labd-client --call submit '{"kind":"python","argv":["D:/ProgramData/anaconda3/python.exe","-c","print(12345)"],"cwd":"D:/lab-data/<LAB_USER>","class":"cpu","timeout_sec":30,"resources":{"cpu_slots":2,"mem_mb":1024,"gpu":0}}'
+python3 bin/labd-client --call submit '{"kind":"python","argv":["<PYTHON_BASE>","-c","print(12345)"],"cwd":"<DATA_ROOT_WIN>/<user>","class":"cpu","timeout_sec":30,"resources":{"cpu_slots":2,"mem_mb":1024,"gpu":0}}'
 python3 bin/labd-client --call job.list '{"limit":5}'
 ```
 
@@ -110,7 +109,7 @@ sudo -n bash bin/lab-inventory
 报告：
 
 - 敏感明细：`/var/lib/lab/reports/<timestamp>/`（root 0700）
-- 脱敏摘要：`/mnt/d/lab-data/Public/Scratch/reports/<timestamp>/summary.md`
+- 脱敏摘要：`<DATA_ROOT>/Public/Scratch/reports/<timestamp>/summary.md`
 
 Windows 侧（非管理员可运行，管理员项会标注 denied）：
 

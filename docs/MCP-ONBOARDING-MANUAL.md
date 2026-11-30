@@ -90,7 +90,7 @@ True
 
 ### 1.4 知道自己的 Linux 用户名
 
-找管理员确认，形如 `<LAB_USER>`。**不是** Windows 账户名，也**不是** `a`。
+找管理员确认，形如 `<user>`。**不是** Windows 账户名，也**不是** `a`。
 
 ### 1.5 拿 group 包 / 仓库，运行安装器
 
@@ -155,7 +155,7 @@ ssh-keygen -lf "$env:USERPROFILE\.ssh\lab_ed25519.pub"
 ```
 
 ```
-256 SHA256:/KdKMPyAIUVOfz+ksN736wmWGql7rSC338StNmAPHFY <LAB_USER>@orangeofcarl0 (ED25519)
+256 SHA256:/KdKMPyAIUVOfz+ksN736wmWGql7rSC338StNmAPHFY <user>@<device> (ED25519)
 ```
 
 **把 `SHA256:` 后面那串记下来**，稍后要和管理员核对。
@@ -169,7 +169,7 @@ Get-Content "$env:USERPROFILE\.ssh\lab_ed25519.pub"
 ```
 
 ```
-<SSH_PUBLIC_KEY> <LAB_USER>@orangeofcarl0
+ssh-ed25519 AAAA...浣犵殑鍏挜... <user>@<device>
 ```
 
 ### 3.3 管理员那边做什么（供对照，你不用执行）
@@ -239,7 +239,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 
 ```
 LAB_OK
-uid=1002(<LAB_USER>) gid=1003(<LAB_USER>) groups=1003(<LAB_USER>),1002(labusers)
+uid=1002(<user>) gid=1003(<user>) groups=1003(<user>),1002(labusers)
 ```
 
 要点：
@@ -264,7 +264,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
   "uid": 1002,
   "user": {
     "uid": 1002,
-    "name": "<LAB_USER>",
+    "name": "<user>",
     "role": "user",
     "weight": 1.0,
     "quota_soft_gb": 50.0,
@@ -422,8 +422,8 @@ lab_usage
 直接对 agent 说：
 
 > 用 `lab_job` 提交一个 python 作业：`kind=python`，
-> `argv=["D:/ProgramData/anaconda3/python.exe","-c","print(12345)"]`，
-> `cwd="D:/lab-data/<你的用户名>"`，`class=cpu`，`timeout_sec=60`，
+> `argv=["<PYTHON_BASE>","-c","print(12345)"]`，
+> `cwd="<DATA_ROOT_WIN>/<你的用户名>"`，`class=cpu`，`timeout_sec=60`，
 > `resources={cpu_slots:1, mem_mb:512, gpu:0}`。
 > 拿到 job_id 后用 get 和 logs 跟到结束，把退出码和日志原文报给我。
 
@@ -440,7 +440,7 @@ lab_usage
 |---|---|---|
 | `kind` | `python` / `matlab` / `container` / `shell` | 普通用户不能用 `shell` 跑任意命令 |
 | `argv` | 命令 + 参数数组 | **Windows 路径**，正斜杠 |
-| `cwd` | 工作目录 | 用 `D:\lab-data\<你的用户名>\...`；`/mnt/d/...` 是 WSL 路径，Windows 执行器打不开。别人的目录会**告警但放行**（不是拒绝） |
+| `cwd` | 工作目录 | 用 `<DATA_ROOT_WIN>\<你的用户名>\...`；`/mnt/<drive>/...` 是 WSL 路径，Windows 执行器打不开。别人的目录会**告警但放行**（不是拒绝） |
 | `class` | `cpu` / `gpu` / `batch` / `io` / `interactive` | 影响排队顺序 |
 | `timeout_sec` | 超时秒数 | 一定要设，超时会被 Job Object 整棵杀树 |
 | `resources` | `cpu_slots` / `mem_mb` / `gpu` | 写大队列会等到你，占不满也不会替你放大 |
@@ -516,7 +516,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" <你>@192.0.2.10 `
 
 ### F7 策略拒绝 `cwd`
 
-`cwd` 必须是 Windows 能打开的路径（`D:\lab-data\<你的用户名>\...`）。`/mnt/d/...` 是 WSL 视角的路径，
+`cwd` 必须是 Windows 能打开的路径（`<DATA_ROOT_WIN>\<你的用户名>\...`）。`/mnt/<drive>/...` 是 WSL 视角的路径，
 Windows 执行器会报 "directory name is invalid"；别人的目录只会在结果里带一条告警，不会被拒绝。
 
 ---
@@ -584,4 +584,4 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 
 ---
 
-*最后更新：2026-11-30。文中所有命令和输出都来自实机验证（<WORKSTATION>，`192.0.2.10:2222`，用户 `<LAB_USER>`，`lab-mcp 0.2.0`）。*
+*最后更新：2026-11-30。文中所有命令和输出都来自实机验证（<WORKSTATION>，`192.0.2.10:2222`，用户 `<user>`，`lab-mcp 0.2.0`）。*

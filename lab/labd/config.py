@@ -11,21 +11,24 @@ DEFAULTS: Dict[str, Any] = {
     "db": "/var/lib/labd/labd.db",
     "socket": "/run/labd/labd.sock",
     "log_dir": "/var/log/labd",
-    "lab_root": "/mnt/d/lab-data",
-    "public_root": "/mnt/d/lab-data/Public",
+    "lab_root": "/mnt/lab-data",
+    # Empty means "derive from lab_root when it looks like /mnt/<letter>/...".
+    # install-wsl.sh renders an explicit value for new installs.
+    "lab_root_windows": "",
+    "public_root": "/mnt/lab-data/Public",
     "admin_uid": 1000,
     "executor_name": "labexec",
     "capacity": {"cpu_slots": 28, "gpu_slots": 1, "max_jobs": 1},
     "python": {
-        "base": r"D:\ProgramData\anaconda3\python.exe",
-        "envs": r"C:\Users\<ADMIN_USER>\.conda\envs",
+        "base": r"D:\Python\python.exe",
+        "envs": r"C:\Users\Public\.conda\envs",
     },
-    "matlab": r"D:\Program Files\Matlab\bin\matlab.exe",
+    "matlab": r"C:\Program Files\MATLAB\R2024b\bin\matlab.exe",
     "policy": {
         "allowed_roots": [
             r"D:\lab-data",
             r"C:\ProgramData\lab",
-            "/mnt/d/lab-data",
+            "/mnt/lab-data",
             "/tmp",
         ],
         "deny_roots": ["/etc", "/usr", "/bin", "/sbin", "/boot", "/dev", "/proc", "/sys"],
@@ -49,6 +52,7 @@ class Config:
     socket: str = DEFAULTS["socket"]
     log_dir: str = DEFAULTS["log_dir"]
     lab_root: str = DEFAULTS["lab_root"]
+    lab_root_windows: str = DEFAULTS["lab_root_windows"]
     public_root: str = DEFAULTS["public_root"]
     admin_uid: int = DEFAULTS["admin_uid"]
     executor_name: str = DEFAULTS["executor_name"]
@@ -70,6 +74,7 @@ class Config:
             socket=merged["socket"],
             log_dir=merged["log_dir"],
             lab_root=merged["lab_root"],
+            lab_root_windows=merged["lab_root_windows"],
             public_root=merged["public_root"],
             admin_uid=int(merged["admin_uid"]),
             executor_name=merged["executor_name"],

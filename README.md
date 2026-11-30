@@ -50,14 +50,13 @@ zju-ssh-helper/
 ├── group.example/               # 私有 group/ 的模板（提交）
 │   ├── README.md
 │   └── privacy.example.json
-├── group/                       # gitignored：真实 host/port、denylist、ops
-├── docs/                        # 文档（成员手册 + 管理员运维）
+├── group/                       # gitignored：真实 host/port、denylist、private.md、ops/
+├── docs/                        # 文档（成员手册 + 管理员设计/状态）
 │   ├── INDEX.md
 │   ├── MCP-ONBOARDING-MANUAL.md / MCP-QUICKSTART.md / MCP-MEMBER-GUIDE.md
 │   ├── ONBOARDING-PROMPT.md
 │   ├── MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md / NETWORK-ACCESS-RESEARCH.md
-│   ├── P1-STATUS.md
-│   └── ops/                     # 本机运维笔记（公开前需迁移/脱敏）
+│   └── P1-STATUS.md
 ├── tools/
 │   ├── build-lab-mcp.ps1        # 公开工具 zip
 │   ├── build-group.ps1          # 私有组内 zip
@@ -124,7 +123,7 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
   ```
 
 - **审计没有清零之前，不要改变仓库可见性。** 当前已知待清理：`docs/` 里的真实地址/账号、
-  `docs/ops/`、`P1-STATUS.md`、`lab/deploy` 的机器路径。
+  `group/ops/`（已移出公开树）、`P1-STATUS.md`、`lab/deploy` 的机器路径。
 - 旧的公开镜像 `orangeofcarl0-sys/zju-ssh` 已归档：历史 Release 仍可下载，后续版本只随本仓库/组内 zip。
 
 ---

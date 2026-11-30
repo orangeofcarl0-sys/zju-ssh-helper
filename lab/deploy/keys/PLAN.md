@@ -2,7 +2,7 @@
 
 ## 现状
 
-- `<LAB_USER>` 与 `publicuser` 共用同一把公钥：`<USER_ID>@zju`。
+- `<user>` 与 `publicuser` 共用同一把公钥：`<user>@<device>`。
 - 旧的 `lab-users.sh` 会把 `/home/<ADMIN_USER>/.ssh/authorized_keys` 复制给每个新成员。
 - 结果：一把私钥泄露 = 多个账户 + `labusers` 的 `NOPASSWD: ALL`。
 
@@ -10,7 +10,7 @@
 
 | 账户 | 密钥 | 说明 |
 |---|---|---|
-| `<LAB_USER>` | `~/.ssh/lab_ed25519`（本人持有） | P1 生成并替换；旧 key 验证后删除 |
+| `<user>` | `~/.ssh/lab_ed25519`（本人持有） | P1 生成并替换；旧 key 验证后删除 |
 | `publicuser` | 专用 key（密码管理器保管） | 不与个人 key 共用；季度轮换 |
 | 其他成员 | 每人自己的 `lab_ed25519.pub` | 通过 `lab-users.sh --set-key` 安装 |
 | `labexec` | Windows `labrunner` 专用 key | `restrict,command="/opt/lab/bin/labd-exec-bridge"`；无 shell |

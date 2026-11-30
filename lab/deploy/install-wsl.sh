@@ -15,10 +15,11 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREFIX=/opt/lab
 PUBKEY=""
 ADMIN_USER="${SUDO_USER:-$(id -un)}"
-LAB_ROOT="/mnt/d/lab-data"
-PY_BASE='D:\ProgramData\anaconda3\python.exe'
-PY_ENVS='C:\Users\<ADMIN_USER>\.conda\envs'
-MATLAB='D:\Program Files\Matlab\bin\matlab.exe'
+LAB_ROOT="/mnt/lab-data"
+LAB_ROOT_WINDOWS='D:\lab-data'
+PY_BASE='D:\Python\python.exe'
+PY_ENVS='C:\Users\Public\.conda\envs'
+MATLAB='C:\Program Files\MATLAB\R2024b\bin\matlab.exe'
 FORCE_CONFIG=0
 ENSURE_GROUP=0
 ENABLE_SSHD=0
@@ -30,9 +31,10 @@ usage() {
 用法: install-wsl.sh [选项]
   --labexec-pubkey <file>  Windows 执行器的公钥（可选）
   --admin-user <name>      管理员账户名，uid 由 id -u 解析（默认 sudo 调用者）
-  --lab-root <path>        共享数据根目录（WSL 视角，默认 /mnt/d/lab-data）
-  --python-base <winpath>  Windows python.exe（默认 D:\ProgramData\anaconda3\python.exe）
-  --python-envs <winpath>  conda envs 目录（默认 C:\Users\<ADMIN_USER>\.conda\envs）
+  --lab-root <path>        共享数据根目录（WSL 视角，默认 /mnt/lab-data）
+  --lab-root-windows <p>   同一数据根的 Windows 路径（默认 D:\lab-data）
+  --python-base <winpath>  Windows python.exe（默认 D:\Python\python.exe）
+  --python-envs <winpath>  conda envs 目录（默认 C:\Users\Public\.conda\envs）
   --matlab <winpath>       MATLAB 可执行文件
   --force-config           覆盖已有 /opt/lab/etc/labd.json（默认保留）
   --ensure-group           不存在时创建 labusers 组
@@ -48,6 +50,7 @@ while [ $# -gt 0 ]; do
         --labexec-pubkey) PUBKEY="${2:-}"; shift 2 ;;
         --admin-user)     ADMIN_USER="${2:-}"; shift 2 ;;
         --lab-root)       LAB_ROOT="${2:-}"; shift 2 ;;
+        --lab-root-windows) LAB_ROOT_WINDOWS="${2:-}"; shift 2 ;;
         --python-base)    PY_BASE="${2:-}"; shift 2 ;;
         --python-envs)    PY_ENVS="${2:-}"; shift 2 ;;
         --matlab)         MATLAB="${2:-}"; shift 2 ;;
@@ -92,6 +95,7 @@ render_config() {
   "socket": "/run/labd/labd.sock",
   "log_dir": "/var/log/labd",
   "lab_root": "$(json_escape "$LAB_ROOT")",
+  "lab_root_windows": "$(json_escape "$LAB_ROOT_WINDOWS")",
   "public_root": "$(json_escape "$LAB_ROOT")/Public",
   "admin_uid": $ADMIN_UID,
   "executor_name": "labexec",

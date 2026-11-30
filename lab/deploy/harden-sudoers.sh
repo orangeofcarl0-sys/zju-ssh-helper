@@ -27,6 +27,6 @@ mv "$TMP" "$TARGET"
 trap - EXIT
 echo "[OK] installed $TARGET"
 echo "验证："
-echo "  sudo -n -l -U <LAB_USER>   # 应不再显示 NOPASSWD: ALL"
+echo "  sudo -n -l -U <member>   # 应不再显示 NOPASSWD: ALL"
 echo "回滚："
 echo "  cp -a $TARGET.bak.<timestamp> $TARGET"

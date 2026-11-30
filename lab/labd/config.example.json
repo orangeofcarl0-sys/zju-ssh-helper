@@ -2,8 +2,9 @@
   "db": "/var/lib/labd/labd.db",
   "socket": "/run/labd/labd.sock",
   "log_dir": "/var/log/labd",
-  "lab_root": "/mnt/d/lab-data",
-  "public_root": "/mnt/d/lab-data/Public",
+  "lab_root": "/mnt/lab-data",
+  "lab_root_windows": "D:\\lab-data",
+  "public_root": "/mnt/lab-data/Public",
   "admin_uid": 1000,
   "executor_name": "labexec",
   "capacity": {
@@ -12,15 +13,15 @@
     "max_jobs": 1
   },
   "python": {
-    "base": "D:\\ProgramData\\anaconda3\\python.exe",
-    "envs": "C:\\Users\\a\\.conda\\envs"
+    "base": "D:\\Python\\python.exe",
+    "envs": "C:\\Users\\Public\\.conda\\envs"
   },
-  "matlab": "D:\\Program Files\\Matlab\\bin\\matlab.exe",
+  "matlab": "C:\\Program Files\\MATLAB\\R2024b\\bin\\matlab.exe",
   "policy": {
     "allowed_roots": [
       "D:\\lab-data",
       "C:\\ProgramData\\lab",
-      "/mnt/d/lab-data",
+      "/mnt/lab-data",
       "/tmp"
     ],
     "deny_roots": ["/etc", "/usr", "/bin", "/sbin", "/boot", "/dev", "/proc", "/sys"],

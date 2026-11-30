@@ -1,4 +1,4 @@
-﻿# P1 状态 — 2026-11-14（生产已切换）
+# P1 状态 — 2026-11-14（生产已切换）
 
 > 身份/密钥/兜底管理员协定：
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)。
@@ -50,8 +50,7 @@
 - 私有信息收进 `group/`（gitignore，不入库）：真实 host/port、精确 denylist、运维记录；
   仓库只提交 `group.example/` 模板。
 - 公开镜像 `zju-ssh` 归档；本仓库未来计划 public。public 前用
-  `tools/public-privacy.ps1` 审计，当前待清理项主要在 `docs/`、`docs/ops/`、
-  `P1-STATUS.md` 与 `lab/deploy` 的机器路径。
+  `tools/public-privacy.ps1` 审计；真机运维记录已移到私有 `group/ops/`，不再入库。
 
 **已知问题（已显著缓解，根因仍待捕获）**：执行器进程偶发以 **code 2** 自行结束
 （launcher 日志 `executor exited ... code=2`，无 TRAP/CATCH）。已做四层处理：
@@ -116,7 +115,7 @@ NTFS 140（E: USB 盘硬件错误）已排除，与 lab 无关。
     `lab/windows/install-clash-ssh-guard.ps1`，日志 `C:\ProgramData\lab\logs\clash-ssh-guard.log`。
     任务只改名字以 `verge-mihomo` 开头的 TCP Block 规则，不碰其它软件。
 19. **以太网“配着 IP 但链路断开”比防火墙更隐蔽**：`Get-NetIPAddress` 有
-    `192.0.2.10`、路由表有 `0.0.0.0/0 → 10.98.32.1`，但
+    `192.0.2.10`、路由表有 `0.0.0.0/0 → <GATEWAY>`，但
     `Get-NetIPInterface` 的 `ConnectionState` 不是 `Connected`。现象是网关能 ping、
     主机全黑、tracert 最后一段哑掉。排查顺序应先 `Get-NetAdapter` 看
     `Status`/`LinkSpeed`，再怀疑防火墙。同理，双默认路由（WLAN + 以太网）时若

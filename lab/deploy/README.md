@@ -19,10 +19,11 @@
 ```bash
 sudo bash lab/deploy/install-wsl.sh --dry-run \
   --admin-user <本机管理员> \
-  --lab-root "/mnt/d/lab-data" \
-  --python-base 'D:\ProgramData\anaconda3\python.exe' \
+  --lab-root "<DATA_ROOT>" \
+  --lab-root-windows '<DATA_ROOT_WIN>' \
+  --python-base '<PYTHON_BASE>' \
   --python-envs 'C:\Users\<用户>\.conda\envs' \
-  --matlab 'D:\Program Files\Matlab\bin\matlab.exe'
+  --matlab '<MATLAB>'
 ```
 
 确认后去掉 `--dry-run`。首次装加 `--ensure-group --enable-sshd`；
@@ -87,8 +88,8 @@ ssh -p 2222 <成员>@<工作站IP> 'echo ok'
 
 ```bash
 # 提交一个真实作业
-/opt/lab/bin/labctl submit --kind python --cwd '/mnt/d/lab-data/Public' \
-  --argv 'D:\ProgramData\anaconda3\python.exe' -c 'print(12345)'
+/opt/lab/bin/labctl submit --kind python --cwd '<DATA_ROOT>/Public' \
+  --argv '<PYTHON_BASE>' -c 'print(12345)'
 /opt/lab/bin/labctl job logs <job_id>
 ```
 

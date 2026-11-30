@@ -16,10 +16,10 @@ class SchedulerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Database(os.path.join(self.tmp.name, "labd.db"))
-        self.db.execute("INSERT INTO users(uid,name,role,created) VALUES(1002,'<LAB_USER>','user',?)", (utcnow(),))
+        self.db.execute("INSERT INTO users(uid,name,role,created) VALUES(1002,'tester','user',?)", (utcnow(),))
         self.events = EventBus(self.db)
         self.registry = ExecutorRegistry(self.db)
-        self.registry.register("w1", "<WORKSTATION>", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
+        self.registry.register("w1", "testworker", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
         self.sched = Scheduler(self.db, self.events, self.registry)
         self._insert("j1", '{"cpu_slots":4,"mem_mb":2048,"gpu":0}')
 

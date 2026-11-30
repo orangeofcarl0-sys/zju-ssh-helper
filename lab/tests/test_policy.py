@@ -10,14 +10,16 @@ from labd.policy import validate_submit
 
 class PolicyTest(unittest.TestCase):
     def setUp(self):
-        self.cfg = Config()
-        self.user = {"uid": 1002, "name": "<LAB_USER>", "role": "user"}
+        # /mnt/d/lab-data derives D:\lab-data, exercising the legacy fallback
+        # for configs that only had lab_root.  No real workstation paths.
+        self.cfg = Config(lab_root="/mnt/d/lab-data")
+        self.user = {"uid": 1002, "name": "tester", "role": "user"}
 
     def base(self, **over):
         params = {
             "kind": "python",
-            "argv": [r"D:\ProgramData\anaconda3\python.exe", r"D:\lab-data\<LAB_USER>\a.py"],
-            "cwd": r"D:\lab-data\<LAB_USER>",
+            "argv": [r"D:\Python\python.exe", r"D:\lab-data\tester\a.py"],
+            "cwd": r"D:\lab-data\tester",
             "class": "cpu",
             "timeout_sec": 600,
             "resources": {"cpu_slots": 4, "mem_mb": 4096, "gpu": 0},
@@ -42,7 +44,7 @@ class PolicyTest(unittest.TestCase):
     def test_cross_user_warn(self):
         d = validate_submit(
             self.user,
-            self.base(cwd=r"D:\lab-data\LZY", argv=[r"D:\ProgramData\anaconda3\python.exe", r"D:\lab-data\LZY\a.py"]),
+            self.base(cwd=r"D:\lab-data\LZY", argv=[r"D:\Python\python.exe", r"D:\lab-data\LZY\a.py"]),
             self.cfg,
         )
         self.assertTrue(d.allow)

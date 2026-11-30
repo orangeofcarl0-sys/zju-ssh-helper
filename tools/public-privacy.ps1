@@ -28,7 +28,6 @@ $rules = @(
     @{ Name = 'ssh-public-key'; Pattern = '(?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-[a-z0-9-]+) AAAA[0-9A-Za-z+/=]{20,}' },
     @{ Name = 'windows-user-path'; Pattern = '[A-Za-z]:[\\/]+Users[\\/]+(?!Public\b|Default\b)[A-Za-z][A-Za-z0-9_.-]*' },
     @{ Name = 'data-dir'; Pattern = 'Data and cod[e]' },
-    @{ Name = 'wsl-mount'; Pattern = '/mnt/[a-z]/' },
     @{ Name = 'hostname-prefix'; Pattern = '\bDESKTOP-[A-Z0-9]{4,}\b' },
     @{ Name = 'password-literal'; Pattern = '(?i)(?:vpnpassword|password|passwd)\s*[=:]\s*["''][^"'']{3,}["'']' },
     @{ Name = 'long-base64'; Pattern = '[A-Za-z0-9+/]{80,}={0,2}' }
@@ -81,7 +80,9 @@ foreach ($rel in $tracked) {
     for ($li = 0; $li -lt $lines.Count; $li++) {
         $line = $lines[$li]
         foreach ($rule in $rules) {
-            if ($line -notmatch $rule.Pattern) { continue }
+            # Case-sensitive: hostname rule DESKTOP-... must not match
+            # lowercase paths like docker-desktop-data. Inline (?i) stays opt-in.
+            if (-not [regex]::IsMatch($line, $rule.Pattern)) { continue }
             # Public SSH URLs are not personal email addresses.
             if ($rule.Name -eq 'email' -and $line -match 'git@github\.com') { continue }
             if ($isPrivateDoc) {

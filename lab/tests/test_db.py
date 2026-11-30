@@ -27,7 +27,7 @@ class DbTest(unittest.TestCase):
 
     def test_job_roundtrip(self):
         self.db.execute(
-            "INSERT INTO users(uid, name, role, created) VALUES(1002,'<LAB_USER>','user',?)",
+            "INSERT INTO users(uid, name, role, created) VALUES(1002,'tester','user',?)",
             (utcnow(),),
         )
         self.db.execute(

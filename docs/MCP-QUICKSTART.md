@@ -127,7 +127,7 @@ Codex 桌面版也可以图形化添加：`Ctrl+,` → 搜 `MCP` → **MCP 服�
 再跑一个冒烟作业：
 
 > 用 lab_plan 评估一个 60 秒的 Python 小任务；如果建议远端，就提交
-> `D:\ProgramData\anaconda3\python.exe -c "print(12345)"`，cwd 用我的目录，
+> `<PYTHON_BASE> -c "print(12345)"`，cwd 用我的目录，
 > timeout 60 秒，然后告诉我 job_id 和结果。
 
 ## 6. 四个工具速查
@@ -146,7 +146,7 @@ Codex 桌面版也可以图形化添加：`Ctrl+,` → 搜 `MCP` → **MCP 服�
 | `Permission denied (publickey)` | 用户/ key 路径/ 公钥未登记 | 核对 `LAB_USER`、`LAB_KEY`；重跑 §3 |
 | `Connection closed by remote host` | 服务端 sshd/WSL 异常 | 找管理员；换 key 没用 |
 | 客户端看不到 `lab` 工具 | 配置语法/路径/没重启 | 跑 §5 的本地 stdio 测试 |
-| `策略拒绝：cwd...` | 不在允许的根目录，或用了 Linux 路径 | 改 `D:\lab-data\<你>\...`（别人的目录只告警，不拒绝） |
+| `策略拒绝：cwd...` | 不在允许的根目录，或用了 Linux 路径 | 改 `<DATA_ROOT_WIN>\<你>\...`（别人的目录只告警，不拒绝） |
 | 作业立刻 failed | 脚本路径/环境/权限 | `lab_job logs` 看最后 200 行 |
 
 ## 8. 三条红线

@@ -92,7 +92,7 @@
 
 | 主体 | OS 账户 | key | sudo/管理员 | SSH | MCP |
 |---|---|---|---|---|---|
-| 成员（如 `<LAB_USER>`） | Linux 成员账户 | 自己的设备 key（可多把） | 目标：无 sudo | 2222，自己的账户 | 自己的本地 MCP |
+| 成员（如 `<user>`） | Linux 成员账户 | 自己的设备 key（可多把） | 目标：无 sudo | 2222，自己的账户 | 自己的本地 MCP |
 | 管理员（人） | `a`（uid 1000） | 管理员自己的 admin key | 是 | 2222，`a` | 管理员自己的 MCP |
 | 共享账户 `publicuser` | Linux | 不挂个人 key；专用运维 key 或禁用 SSH | 目标：移出 labusers | 建议禁用 | 不为其运行 MCP |
 | `labexec` | Linux 系统账户 | labrunner 专用 key | 无 | forced command，仅转发 | 不使用 |
@@ -114,7 +114,7 @@
 
 - 每人每设备一把：
   ```bash
-  ssh-keygen -t ed25519 -a 100 -C "<LAB_USER>@laptop" -f ~/.ssh/lab_ed25519
+  ssh-keygen -t ed25519 -a 100 -C "<user>@<device>" -f ~/.ssh/lab_ed25519
   ```
 - 建议设置 passphrase，并用 ssh-agent 解锁；MCP 不负责输入 passphrase。
 - Windows：
@@ -139,10 +139,10 @@ MCP 配置只允许：
 ```json
 {
   "env": {
-    "LAB_USER": "<LAB_USER>",
+    "LAB_USER": "<user>",
     "LAB_HOST": "192.0.2.10",
     "LAB_PORT": "2222",
-    "LAB_KEY": "C:\\Users\\<LAB_USER>\\.ssh\\lab_ed25519",
+    "LAB_KEY": "C:\\Users\\<user>\\.ssh\\lab_ed25519",
     "LAB_SSH_AGENT": "\\\\.\\pipe\\openssh-ssh-agent"
   }
 }
@@ -160,10 +160,10 @@ ssh-keygen -lf ~/.ssh/lab_ed25519.pub
 
 # 管理员：核对指纹（面对面/语音念前 8 位）
 ssh-keygen -lf user.pub
-sudo /opt/lab/bin/lab-keyctl add <LAB_USER> ./user.pub --label laptop
+sudo /opt/lab/bin/lab-keyctl add <user> ./user.pub --label laptop
 
 # 用户测试
-ssh -p 2222 -i ~/.ssh/lab_ed25519 <LAB_USER>@192.0.2.10 'id; hostname'
+ssh -p 2222 -i ~/.ssh/lab_ed25519 <user>@192.0.2.10 'id; hostname'
 ```
 
 - 公钥不是秘密；安全点是管理员确认“这把 key 属于这个人”。
@@ -173,7 +173,7 @@ ssh -p 2222 -i ~/.ssh/lab_ed25519 <LAB_USER>@192.0.2.10 'id; hostname'
 #### A2：一次性 enrollment code（P2，自助）
 
 ```text
-管理员: labctl enroll-code --user <LAB_USER> --ttl 10m --label laptop
+管理员: labctl enroll-code --user <user> --ttl 10m --label laptop
         -> ABCD-1234（当面/私聊，不进公开群）
 
 用户:   lab_key.enroll --code ABCD-1234
@@ -203,8 +203,8 @@ MCP:    ssh 测试；成功后才把该 key 设为默认
 ### 4.4 `authorized_keys` 格式
 
 ```text
-# lab-keyctl user=<LAB_USER> label=laptop fp=SHA256:xxxx added=2026-11-27
-no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAAC3... <LAB_USER>@laptop
+# lab-keyctl user=<user> label=laptop fp=SHA256:xxxx added=2026-11-27
+no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA... <user>@<device>
 ```
 
 - **不要用 `restrict`**：会禁用 pty/端口转发，成员无法正常交互。
@@ -256,12 +256,12 @@ no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAAC3... <LAB_USER>@laptop
 
 ```json
 // lab_key.status
-{"user":"<LAB_USER>","fingerprints":["SHA256:abc..."],"agent":true,"enrolled":true}
+{"user":"<user>","fingerprints":["SHA256:abc..."],"agent":true,"enrolled":true}
 
 // lab_key.enroll (A1)
-{"public_key":"ssh-ed25519 AAAA... <LAB_USER>@laptop",
+{"public_key":"ssh-ed25519 AAAA... <user>@<device>",
  "fingerprint":"SHA256:abc...",
- "next":"给管理员执行 lab-keyctl add <LAB_USER> ./laptop.pub --label laptop"}
+ "next":"给管理员执行 lab-keyctl add <user> ./laptop.pub --label laptop"}
 ```
 
 ### 5.2 `lab_recover`
@@ -477,7 +477,7 @@ Protect-Secret $pw C:\ProgramData\lab\secrets\labadmin.dpapi   # DPAPI LocalMach
 
 | 项 | 状态 |
 |---|---|
-| 共享 key 仍存在于 `a/<LEGACY_USER>/<LAB_USER>/publicuser` | **未迁移** |
+| 共享 key 仍存在于 `a/<LEGACY_USER>/<user>/publicuser` | **未迁移** |
 | `lab-keyctl` | 未实现 |
 | `lab_key` MCP 工具 | 未实现 |
 | `labadmin` 网络/RDP 拒绝 | 未做（P2） |
@@ -505,7 +505,7 @@ Protect-Secret $pw C:\ProgramData\lab\secrets\labadmin.dpapi   # DPAPI LocalMach
 ### A.1 管理员发码
 
 ```text
-labctl enroll-code --user <LAB_USER> --label laptop --ttl 600
+labctl enroll-code --user <user> --label laptop --ttl 600
 -> {"enrollment_id":"enr_...","code":"ABCD-1234-EFGH-5678","expires_at":"..."}
 ```
 
@@ -521,9 +521,9 @@ Content-Type: application/json
 
 {
   "code": "ABCD-1234-EFGH-5678",
-  "user": "<LAB_USER>",
+  "user": "<user>",
   "label": "laptop",
-  "public_key": "ssh-ed25519 AAAAC3... <LAB_USER>@laptop",
+  "public_key": "ssh-ed25519 AAAA... <user>@<device>",
   "fingerprint": "SHA256:abc..."
 }
 ```
@@ -533,7 +533,7 @@ Content-Type: application/json
 ```json
 {
   "ok": true,
-  "user": "<LAB_USER>",
+  "user": "<user>",
   "label": "laptop",
   "fingerprint": "SHA256:abc...",
   "key_type": "ssh-ed25519",
@@ -560,7 +560,7 @@ Content-Type: application/json
 
 - `lab_key.status` → 通过用户 SSH 调 `labctl key status`（labd）：
   ```json
-  {"user":"<LAB_USER>","fingerprints":["SHA256:abc..."],"agent":true,"enrolled":true}
+  {"user":"<user>","fingerprints":["SHA256:abc..."],"agent":true,"enrolled":true}
   ```
 - `lab_key.revoke` → 通过用户 SSH 调 `labctl key revoke --fingerprint ...`；
   只能删自己的 key；删他人需 admin。

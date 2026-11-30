@@ -9,6 +9,7 @@ from __future__ import annotations
 import ntpath
 import os
 import posixpath
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -53,27 +54,45 @@ def _norm_linux(path: str) -> str:
     return posixpath.normpath(path)
 
 
-def _member_from_windows_path(path: str) -> Optional[str]:
-    """Return the member directory name for D:\\lab-data\\<member>\\..."""
+def _derive_windows_root(linux_root: str) -> str:
+    """Best-effort /mnt/<letter>/... -> <LETTER>:\\... for existing installs.
+
+    New configs should set lab_root_windows explicitly; the fallback keeps
+    older labd.json files (which only had lab_root) working.
+    """
+    m = re.match(r"^/mnt/([A-Za-z])/(.*)$", (linux_root or "").rstrip("/"))
+    if not m:
+        return ""
+    return m.group(1).upper() + ":\\" + m.group(2).replace("/", "\\")
+
+
+def _member_from_windows_path(path: str, root: str) -> Optional[str]:
+    """Return the member directory name under the configured Windows data root."""
+    if not root:
+        return None
     norm = _norm_windows(path)
+    root_norm = _norm_windows(root)
     low = norm.lower()
-    prefix = r"d:\lab-data"
+    prefix = root_norm.lower()
     if low == prefix:
         return None
     if not low.startswith(prefix + "\\"):
         return None
-    rest = norm[len(prefix) + 1 :]
+    rest = norm[len(root_norm) + 1 :]
     return rest.split("\\", 1)[0] or None
 
 
-def _member_from_linux_path(path: str) -> Optional[str]:
+def _member_from_linux_path(path: str, root: str) -> Optional[str]:
+    """Return the member directory name under the configured Linux data root."""
+    if not root:
+        return None
     norm = _norm_linux(path)
-    prefix = "/mnt/d/lab-data"
-    if norm == prefix:
+    root_norm = _norm_linux(root)
+    if norm == root_norm:
         return None
-    if not norm.startswith(prefix + "/"):
+    if not norm.startswith(root_norm + "/"):
         return None
-    rest = norm[len(prefix) + 1 :]
+    rest = norm[len(root_norm) + 1 :]
     return rest.split("/", 1)[0] or None
 
 
@@ -84,7 +103,7 @@ def validate_submit(user: dict, params: Dict[str, Any], config: Config) -> Decis
         return Decision(False, "deny", [f"kind '{kind}' 不允许（允许：{sorted(ALLOWED_KINDS)}）"])
     if kind == "matlab" and user.get("role") != "admin":
         return Decision(False, "deny", [
-            "MATLAB 需要 Windows 账户 a 的许可证；请用 `labctl run matlab`（走 legacy worker）"
+            "MATLAB 需要管理员 Windows 账户的许可证；请用 `labctl run matlab`（走 legacy worker）"
         ])
 
     if kind == "shell" and user["role"] != "admin":
@@ -124,7 +143,11 @@ def validate_submit(user: dict, params: Dict[str, Any], config: Config) -> Decis
             return Decision(False, "deny", [f"python 解释器必须位于 {py_roots}"])
 
     # Cross-user path detection (soft management).
-    member = _member_from_windows_path(win_cwd) or _member_from_linux_path(linux_cwd)
+    win_root = config.lab_root_windows or _derive_windows_root(config.lab_root)
+    member = (
+        _member_from_windows_path(win_cwd, win_root)
+        or _member_from_linux_path(linux_cwd, config.lab_root)
+    )
     if member and member.lower() not in (user["name"].lower(), "public", "shared"):
         reasons.append(f"cwd 位于其他成员目录：{member}")
         # P1: allow with a warning.  P2 can upgrade to ask/deny via config.
@@ -178,7 +201,8 @@ def check_path(user: dict, path: str, config: Config, write: bool = True) -> Dec
     allowed_roots = [str(r) for r in config.policy.get("allowed_roots", [])]
     if not any(_is_under(win, r) or _is_under(lin, r) for r in allowed_roots):
         return Decision(False, "deny", [f"路径不在允许的根目录：{path}"])
-    member = _member_from_windows_path(win) or _member_from_linux_path(lin)
+    win_root = config.lab_root_windows or _derive_windows_root(config.lab_root)
+    member = _member_from_windows_path(win, win_root) or _member_from_linux_path(lin, config.lab_root)
     if member and member.lower() not in (user["name"].lower(), "public", "shared"):
         return Decision(True, "warn", [f"跨成员路径：{member}"])
     return Decision(True, "allow", [])

@@ -41,7 +41,7 @@
 SSH 端口        : 2222          （这是 WSL 的 sshd，不是 22）
 远端 labd 客户端 : /opt/lab/bin/labd-client
 主机 ed25519 指纹: SHA256:<HOST_FINGERPRINT>
-我的 Linux 用户名: <管理员填，例如 <LAB_USER>>
+我的 Linux 用户名: <管理员填，例如 <user>>
 lab_mcp.py 路径  : <管理员填，例如 C:/Users/<他>/AppData/Local/lab-mcp/lab_mcp.py（install.ps1 安装后）>
 私有连接配置     : <管理员填，例如 C:/Users/<他>/zju-ssh-helper/group/config.local.json>
 我用的客户端     : <Codex / ZCode / Claude Code 三选一>
@@ -160,7 +160,7 @@ JSON 里反斜杠要写成 \\，TOML 里用正斜杠 /。写完打印改动摘�
 
 | 占位符 | 换成 | 备注 |
 |---|---|---|
-| `<管理员填，例如 <LAB_USER>>` | 该组员的 Linux 用户名 | 不是 Windows 账户名 |
+| `<管理员填，例如 <user>>` | 该组员的 Linux 用户名 | 不是 Windows 账户名 |
 | `<管理员填，例如 ...lab_mcp.py>` | 安装后的 `lab_mcp.py` 绝对路径 | 统一用 `C:/Users/<他>/AppData/Local/lab-mcp/lab_mcp.py`（`lab-mcp/install.ps1` 生成） |
 | `<管理员填，例如 ...config.local.json>` | 私下发的连接配置路径 | 组员放进仓库根 `group/`，或直接用 group zip |
 | `<Codex / ZCode / Claude Code 三选一>` | 他实际用的客户端 | 决定阶段 7 走哪个分支 |
@@ -204,8 +204,8 @@ JSON 里反斜杠要写成 \\，TOML 里用正斜杠 /。写完打印改动摘�
 再跑冒烟作业：
 
 > 用 `lab_job` 提交一个 python 作业：`kind=python`，
-> `argv=["D:/ProgramData/anaconda3/python.exe","-c","print(12345)"]`，
-> `cwd="D:/lab-data/<我的用户名>"`，`class=cpu`，`timeout_sec=60`，
+> `argv=["<PYTHON_BASE>","-c","print(12345)"]`，
+> `cwd="<DATA_ROOT_WIN>/<我的用户名>"`，`class=cpu`，`timeout_sec=60`，
 > `resources={cpu_slots:1, mem_mb:512, gpu:0}`。
 > 拿到 job_id 后用 get 和 logs 跟到结束，报退出码和日志原文。
 

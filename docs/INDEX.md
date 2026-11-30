@@ -2,6 +2,12 @@
 
 > 按「你是谁 / 你要干什么」找，不用按文件名猜。
 
+## 占位符
+
+公开文档里的 `<LAB_HOST>`、`<DATA_ROOT>`、`<DATA_ROOT_WIN>`、`<PYTHON_BASE>`、
+`<CONDA_ENVS>`、`<MATLAB>`、`<user>` 是脱敏占位符。真实值只在私有
+`group/config.local.json`（不入库）；`lab-mcp/install.ps1` 会生成带实际值的 MCP 配置。
+
 ## 我是组员，第一次接入
 
 | 顺序 | 文档 | 时间 | 说明 |
@@ -32,7 +38,7 @@
 | 打公开工具 zip / 组内私有 zip | [`../tools/build-lab-mcp.ps1`](../tools/build-lab-mcp.ps1) / [`../tools/build-group.ps1`](../tools/build-group.ps1) |
 | public 前隐私审计 | [`../tools/public-privacy.ps1`](../tools/public-privacy.ps1) |
 | 当前阶段做到哪、还欠什么 | [`P1-STATUS.md`](P1-STATUS.md) |
-| 本机运维笔记（工作站清单/交接） | [`ops/`](ops/) |
+| 本机运维笔记（工作站清单/交接） | 私有 `../group/ops/`（不入库，仅管理员本机） |
 | 网络方案为什么这么选 | [`NETWORK-ACCESS-RESEARCH.md`](NETWORK-ACCESS-RESEARCH.md) |
 
 ## 文档之间的关系
@@ -46,7 +52,7 @@ MCP-QUICKSTART.md          一页速览（先看这个判断要不要往下读�
 MCP-MEMBER-GUIDE.md        完整叙述版（口径最全，适合当参考书，不适合照着做）
 MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md   身份/密钥的正式协定（有约束力）
 NETWORK-ACCESS-RESEARCH.md 接入方案的调研与取舍（决策依据）
-ops/                       本机运维笔记，不外发
+group/ops/                 本机运维笔记（不入库，仅管理员本机）
 ```
 
 ## 维护约定

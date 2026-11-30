@@ -1,7 +1,7 @@
 # 工作站远程接入方案调研（2026-11）
 
-> 背景：<WORKSTATION> 工作站有 `192.0.2.10`（校园网有线）、`192.168.31.206`（旁边路由器）、
-> `100.80.251.82`（Tailscale）。组员从 ZJUWLAN `10.97.44.166` 访问时通时不通，
+> 背景：<WORKSTATION> 工作站有 `192.0.2.10`（校园网有线）、`<ROUTER_IP>`（旁边路由器）、
+> `<TAILSCALE_IP>`（Tailscale）。组员从 ZJUWLAN `<CLIENT_IP>` 访问时通时不通，
 > Tailscale 实测不可靠。需要在不扩大暴露面的前提下，让 MCP / SSH 稳定可达。
 >
 > 调研时间 2026-11-29；项目版本号来自各仓库当日快照，会随时间变化。
@@ -12,7 +12,7 @@
 
 | 问题 | 表现 | 真正的解法 | 与本项目的关系 |
 |---|---|---|---|
-| **暴露面** | 22/3389/445 对 `10.0.0.0/8`（全校）开放 | 收窄来源、只绑 overlay 接口 | 防火墙 `SSH 限源` 现在写的是 `10.0.0.0/8` |
+| **暴露面** | 22/3389/445 对 `<CAMPUS_NET>`（全校）开放 | 收窄来源、只绑 overlay 接口 | 防火墙 `SSH 限源` 现在写的是 `<CAMPUS_NET>` |
 | **凭据** | `authorized_keys` 里堆静态公钥，离组要逐台删 | SSH CA + 8–24h 证书 | 已写进 `MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md` |
 | **可达性** | 校外/无线连不上 | VPN / overlay / 跳板 | 本文主体 |
 
@@ -26,7 +26,7 @@
 
 | 层 | 推荐 | 理由 |
 |---|---|---|
-| L0 立刻做 | 把 `SSH 限源` 从 `10.0.0.0/8` 收窄到 `10.98.32.0/24` + `100.64.0.0/10` + `210.32.0.0/16` | 零成本，收益最大。现在这条规则等于"全校可连" |
+| L0 立刻做 | 把 `SSH 限源` 从 `<CAMPUS_NET>` 收窄到 `<CAMPUS_SUBNET>` + `100.64.0.0/10` + `210.32.0.0/16` | 零成本，收益最大。现在这条规则等于"全校可连" |
 | L1 主路径 | **RVPN / aTrust**（校内官方） | 合规、自带 SPA、有 MFA 和审计。这是唯一"不需要解释"的路径 |
 | L2 备用路径 | **Headscale + 自建 DERP（香港 VPS，443）** 或 **NetBird 自建** | Tailscale 不可靠的根因是"没有大陆 DERP + UDP 被限"，换控制面 + 自建中继可解 |
 | L3 要审计/RDP | **Teleport CE**（先确认 licence）或 **JumpServer CE / Guacamole** | 会话录制、命令过滤、RDP |
@@ -141,7 +141,7 @@ Tailscale（`tailscale login --login-server https://...`）。要点：
 ### 4.1 有效
 
 1. **关密码、只留公钥/证书**（最高性价比）。
-2. **来源白名单**（现在有，但太宽：`10.0.0.0/8` = 全校）。
+2. **来源白名单**（现在有，但太宽：`<CAMPUS_NET>` = 全校）。
 3. **SSH CA + 短证书**：`TrustedUserCAKeys` + `AuthorizedPrincipalsFile`。
    注意：`AuthorizedPrincipalsFile` **只对 `TrustedUserCAKeys` 生效**，把 CA 公钥直接
    塞进 `authorized_keys` 时它会被忽略（那条路要用 `principals=` 选项）。
@@ -214,9 +214,9 @@ OpenSSH 唯一的主动撤销机制是 KRL，需要手工分发到每台机器�
 ```powershell
 # 1) 收窄 SSH 来源：从"全校"到"实验网段 + Tailscale + RVPN"
 Set-NetFirewallRule -DisplayName 'SSH 限源(校园网+Tailscale+ZJU)' `
-  -RemoteAddress 10.98.32.0/24,100.64.0.0/10,210.32.0.0/16
+  -RemoteAddress <CAMPUS_SUBNET>,100.64.0.0/10,210.32.0.0/16
 Set-NetFirewallRule -DisplayName 'ZJU-WSL-SSH-2222' `
-  -RemoteAddress 10.98.32.0/24,100.64.0.0/10,210.32.0.0/16
+  -RemoteAddress <CAMPUS_SUBNET>,100.64.0.0/10,210.32.0.0/16
 
 # 2) RDP/SMB 同理收窄（这两条现在是 RemoteAddr Any）
 ```
@@ -227,7 +227,7 @@ Set-NetFirewallRule -DisplayName 'ZJU-WSL-SSH-2222' `
 ### 阶段 1（主路径）：RVPN 为唯一校外入口
 
 - 不把 22/2222 映射到公网；校外一律先拨 RVPN。
-- 校内在 `10.98.32.0/24` 内直连。
+- 校内在 `<CAMPUS_SUBNET>` 内直连。
 - 成本 0，合规，缺点是客户端体验。
 
 ### 阶段 2（RVPN 不可靠时）：自建 overlay

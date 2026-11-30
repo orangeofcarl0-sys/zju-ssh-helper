@@ -74,12 +74,12 @@
 | 误解 | 实际 |
 |---|---|
 | “MCP 是远程桌面/远程 IDE” | 不是。它只提交作业、查状态，不提供图形界面。 |
-| “MCP 会把我的项目自动同步过去” | 不会。作业只能读工作站上已有的 `D:\lab-data`；本机独有文件它看不到。 |
+| “MCP 会把我的项目自动同步过去” | 不会。作业只能读工作站上已有的 `<DATA_ROOT_WIN>`；本机独有文件它看不到。 |
 | “MCP 能帮我 sudo/装软件/改系统” | 不能。MCP 只走 labd 的三个作业/状态工具；`lab_recover` 仍是 P2 占位。 |
 | “把 key 发给管理员，让他帮我配更方便” | 不行。私钥离开你的机器就不再是“你的身份”。 |
 | “用 `publicuser` 大家都能跑” | 不行。共享账户无法审计到人，且不适用一人一钥。 |
 | “MCP 会监控我本机的 rm” | 当前不会。它只检查提交到 `labd` 的作业；本机 agent 动作拦截是 P2 `lab-guard`。 |
-| “MCP 是安全沙箱” | 不是。`labd` 策略是防误操作，不是硬隔离；`/mnt/d/lab-data` 是软性管理。 |
+| “MCP 是安全沙箱” | 不是。`labd` 策略是防误操作，不是硬隔离；`<DATA_ROOT>` 是软性管理。 |
 
 ---
 
@@ -210,7 +210,7 @@ ssh-keygen -t ed25519 -a 100 -f ~/.ssh/lab_ed25519 -C "$(whoami)@$(hostname)"
 - 不要复用日常 `id_ed25519`；专用 key 才能单独吊销。
 - **passphrase 必须留空**：MCP 固定用 `-i <key> -o BatchMode=yes -o IdentitiesOnly=yes`，
   既不问口令也不读 ssh-agent（见 §4.5）。设了口令的 key 在 MCP 里会稳定失败。
-- 私钥必须在你的用户目录；不要放 `D:\lab-data\Public`、共享盘、网盘同步目录。
+- 私钥必须在你的用户目录；不要放 `<DATA_ROOT_WIN>\Public`、共享盘、网盘同步目录。
 - `authorized_keys` 里登记的是 `.pub`，公钥不是秘密；私钥才是。
 
 生成后会得到：
@@ -231,7 +231,7 @@ ssh-keygen -lf "$env:USERPROFILE\.ssh\lab_ed25519.pub"
 输出类似：
 
 ```text
-256 SHA256:AbCdEfGh... <LAB_USER>@LAPTOP  (ED25519)
+256 SHA256:AbCdEfGh... <user>@LAPTOP  (ED25519)
 ```
 
 然后把 **`.pub` 文件**发给管理员，并通过另一个渠道（当面/语音/电话）念
@@ -309,7 +309,7 @@ cd lab-mcp
 
 **不要**：
 
-- 从 `D:\lab-data\Public\Tools` 或任何全员可写的共享目录直接运行；
+- 从 `<DATA_ROOT_WIN>\Public\Tools` 或任何全员可写的共享目录直接运行；
   MCP server 是以你的身份执行的代码，共享可写 = 供应链风险。
 - 从聊天窗口复制粘贴来历不明的 `lab_mcp.py`。
 - 把它放在网盘自动同步目录（可能把本地路径/日志同步出去）。
@@ -326,8 +326,8 @@ cd lab-mcp
 |---|---|---|---|
 | `LAB_HOST` | 是 | `192.0.2.10` | 工作站地址 |
 | `LAB_PORT` | 是 | `2222` | SSH 端口 |
-| `LAB_USER` | 是 | `<LAB_USER>` | 你的 Linux 账户；必须与 SSH 登录一致 |
-| `LAB_KEY` | 是 | `C:\Users\<LAB_USER>\.ssh\lab_ed25519` | **私钥路径**，不是私钥内容；必须是绝对路径 |
+| `LAB_USER` | 是 | `<user>` | 你的 Linux 账户；必须与 SSH 登录一致 |
+| `LAB_KEY` | 是 | `C:\Users\<user>\.ssh\lab_ed25519` | **私钥路径**，不是私钥内容；必须是绝对路径 |
 | `LAB_REMOTE_CLIENT` | 否 | `/opt/lab/bin/labd-client` | 默认值即可 |
 | `LAB_SSH` | 否 | `C:\Windows\System32\OpenSSH\ssh.exe` | 一般不用；Git Bash 环境才需要 |
 | `LAB_SSH_AGENT` | 否 | `\\.\pipe\openssh-ssh-agent` | **未实现**：代码不读此变量，始终 `-i` |
@@ -508,7 +508,7 @@ PowerShell：
 | `states` | 各状态作业数（queued/running/done/failed/timeout/canceled/lost） |
 | `workers` | 执行器列表：容量、已用 CPU/GPU、当前作业、队列、最后心跳 |
 | `capacity` | 配置容量（当前 28 CPU slots / 1 GPU / 单执行器 1 个作业） |
-| `disk` | `D:\lab-data` 所在盘的总量/已用/剩余/百分比 |
+| `disk` | `<DATA_ROOT_WIN>` 所在盘的总量/已用/剩余/百分比 |
 | `queue` / `running` | 排队/运行数 |
 
 使用时机：
@@ -597,7 +597,7 @@ PowerShell：
 |---|---|---|
 | `kind` | 是 | `python`；`matlab` 对成员拒绝；`shell` 仅管理员；`container` 未验证 |
 | `argv` | 是 | 非空字符串数组；`argv[0]` 必须是允许的解释器 |
-| `cwd` | 是 | **Windows 路径**，必须在 `D:\lab-data` 下；跨成员目录会警告 |
+| `cwd` | 是 | **Windows 路径**，必须在 `<DATA_ROOT_WIN>` 下；跨成员目录会警告 |
 | `class` | 否 | 默认 `cpu`；`interactive`/`cpu`/`gpu`/`batch`/`io` |
 | `timeout_sec` | 强烈建议 | 1–259200（72h）；不填可能一直跑 |
 | `est_sec` | 否 | 用于排队 ETA；不填按类别估算 |
@@ -627,7 +627,7 @@ PowerShell：
 {
   "kind": "python",
   "argv": ["D:\\ProgramData\\anaconda3\\python.exe", "-c", "print(12345)"],
-  "cwd": "D:\\lab-data\\<你的用户名>",
+  "cwd": "<DATA_ROOT_WIN>\\<你的用户名>",
   "class": "interactive",
   "timeout_sec": 60,
   "resources": {"cpu_slots": 1, "mem_mb": 512, "gpu": 0}
@@ -640,11 +640,11 @@ PowerShell：
 {
   "kind": "python",
   "argv": [
-    "C:\\Users\\a\\.conda\\envs\\lstm_env\\python.exe",
-    "D:\\lab-data\\<你的用户名>\\proj\\train.py",
+    "C:\\Users\\<user>\\.conda\\envs\\lstm_env\\python.exe",
+    "<DATA_ROOT_WIN>\\<你的用户名>\\proj\\train.py",
     "--epochs", "10"
   ],
-  "cwd": "D:\\lab-data\\<你的用户名>\\proj",
+  "cwd": "<DATA_ROOT_WIN>\\<你的用户名>\\proj",
   "class": "gpu",
   "timeout_sec": 7200,
   "est_sec": 3600,
@@ -659,7 +659,7 @@ Conda 环境注意：
 
 - 执行器以 `labrunner` 运行；只有管理员已授权 ACL 的环境可读。
 - 先用 `labctl envs` 看可用解释器；新环境需要管理员加 ACL。
-- `D:\ProgramData\anaconda3\python.exe` 是公共 base；`C:\Users\<ADMIN_USER>\.conda\envs\<name>\python.exe`
+- `<PYTHON_BASE>` 是公共 base；`<CONDA_ENVS>\<name>\python.exe`
   是当前已授权的环境路径。
 
 #### 示例 C：长批处理
@@ -667,8 +667,8 @@ Conda 环境注意：
 ```json
 {
   "kind": "python",
-  "argv": ["D:\\ProgramData\\anaconda3\\python.exe", "D:\\lab-data\\<你>\\proj\\batch.py"],
-  "cwd": "D:\\lab-data\\<你>\\proj",
+  "argv": ["D:\\ProgramData\\anaconda3\\python.exe", "<DATA_ROOT_WIN>\\<你>\\proj\\batch.py"],
+  "cwd": "<DATA_ROOT_WIN>\\<你>\\proj",
   "class": "batch",
   "timeout_sec": 21600,
   "est_sec": 14400,
@@ -685,7 +685,7 @@ Conda 环境注意：
 | `kind: "shell"` | 成员被策略拒绝 |
 | `kind: "container"` | 策略允许但执行器未验证，暂不使用 |
 | `argv[0]` 指向 `cmd.exe`/`bash`/任意 exe | 被策略拒绝（python 必须是允许的解释器） |
-| `cwd` 用 `/mnt/d/...` | 执行器在 Windows 上，路径不存在；用 `D:\lab-data\...` |
+| `cwd` 用 `/mnt/<drive>/...` | 执行器在 Windows 上，路径不存在；用 `<DATA_ROOT_WIN>\...` |
 | `cwd` 指向其他成员目录 | 允许但返回 warning；写入前先征得对方同意 |
 | `env` 放 `TOKEN`/`PASSWORD` | 会入库/审计/可能进日志；不要这样做 |
 
@@ -759,15 +759,15 @@ Conda 环境注意：
 
 | 用途 | Windows（作业里用） | WSL（终端里用） |
 |---|---|---|
-| 个人工作区 | `D:\lab-data\<你>` | `/mnt/d/lab-data/<你>` |
-| 公共区 | `D:\lab-data\Public` | `/mnt/d/lab-data/Public` |
-| Python base | `D:\ProgramData\anaconda3\python.exe` | `/mnt/d/ProgramData/anaconda3/python.exe` |
-| Conda envs | `C:\Users\<ADMIN_USER>\.conda\envs\<name>\python.exe` | `/mnt/c/Users/a/.conda/envs/<name>/python.exe` |
+| 个人工作区 | `<DATA_ROOT_WIN>\<你>` | `<DATA_ROOT>/<你>` |
+| 公共区 | `<DATA_ROOT_WIN>\Public` | `<DATA_ROOT>/Public` |
+| Python base | `<PYTHON_BASE>` | `/mnt/<drive>/Python/python.exe` |
+| Conda envs | `<CONDA_ENVS>\<name>\python.exe` | `/mnt/<drive>/Users/<user>/.conda/envs/<name>/python.exe` |
 
 规则：
 
 - **作业的 `cwd`/`argv` 用 Windows 路径**，因为执行器在 Windows 上。
-  WSL 里可以用 `wslpath -w /mnt/d/...` 转换。
+  WSL 里可以用 `wslpath -w /mnt/<drive>/...` 转换。
 - 只写自己的目录；跨成员目录只读，写入前征得对方同意。
 - 不要把数据集复制进 `C:\ProgramData\lab\jobs`；那是执行器内部目录。
 - 产物写到项目目录；日志用 `lab_job logs` 取，不要依赖执行器本地文件。
@@ -781,7 +781,7 @@ Conda 环境注意：
 - **不要**把 `.env` 内容直接贴给 agent 让它“帮你填进 env”；用作业所在目录的配置文件，
   并确保文件权限正确。
 - MCP 以你的 OS 用户运行，能读你有权限读的本地文件；只给你信任的 agent 开。
-- `/mnt/d/lab-data` 是软性管理，其他成员可能读得到；不要放敏感数据。
+- `<DATA_ROOT>` 是软性管理，其他成员可能读得到；不要放敏感数据。
 - `labd` 策略是防误操作，不是安全边界；有 root 的人可以绕过。
 - 不要共用 key/配置；不要把 MCP 配置目录共享给其他用户。
 
@@ -886,8 +886,8 @@ lab_job logs → 最后 200 行
 4. 不要设置 force_remote，除非用户明确说“强制远程”。
 5. 只提交 kind=python；不要提交 matlab（用 `labctl run matlab`）、shell、container。
 6. argv[0] 用允许的 Windows Python：
-   `D:\ProgramData\anaconda3\python.exe` 或已授权 conda 环境；
-   cwd 用 `D:\lab-data\<用户名>\...`，不要用 `/mnt/d/...` 作为 job cwd。
+   `<PYTHON_BASE>` 或已授权 conda 环境；
+   cwd 用 `<DATA_ROOT_WIN>\<用户名>\...`，不要用 `/mnt/<drive>/...` 作为 job cwd。
 7. 绝不请求、读取、回显、记录私钥、密码、token；不要把秘密放进 argv/env。
 8. 不要跨用户目录写入；只读也要在报告中说明。
 9. 提交后每 10–30 秒用 lab_job get 查一次；失败时用 logs 取最后 200 行；
@@ -979,7 +979,7 @@ ssh-keygen -R "[192.0.2.10]:2222"
 
 | 消息 | 原因 | 处理 |
 |---|---|---|
-| `cwd 不在允许的根目录` | 用了 `/tmp`、`C:\Users\...` 等 | 改用 `D:\lab-data\<你>\...` |
+| `cwd 不在允许的根目录` | 用了 `/tmp`、`C:\Users\...` 等 | 改用 `<DATA_ROOT_WIN>\<你>\...` |
 | `python 解释器必须位于 ...` | `argv[0]` 不是允许的 Python | 用 base 或已授权 conda 环境 |
 | `MATLAB 需要 Windows 账户 a 的许可证` | 成员提交 `kind=matlab` | 用 `labctl run matlab` |
 | `shell 作业仅管理员可用` | 提交 `kind=shell` | 用 python 脚本 |
@@ -1265,7 +1265,7 @@ P1 正在收窄 `labusers` 的 `NOPASSWD: ALL`。日常作业不需要 root；
 
 **Q7：为什么我的 conda 环境跑不了？**  
 执行器以 `labrunner` 运行，只有管理员给过 ACL 的环境可读。先 `labctl envs`，
-缺环境找管理员加权限；不要自己改 `C:\Users\<ADMIN_USER>` 的 ACL。
+缺环境找管理员加权限；不要自己改 `C:\Users\<user>` 的 ACL。
 
 **Q8：为什么作业一直排队？**  
 当前单执行器 `max_jobs=1`，作业串行；前面有长作业就会等。用 `lab_workstation`
@@ -1313,11 +1313,11 @@ MCP 已设置 `MSYS2_ARG_CONV_EXCL`，但仍建议原生 ssh。
 
 | 目标 | 路径 |
 |---|---|
-| 个人工作区（Windows） | `D:\lab-data\<你>` |
-| 个人工作区（WSL） | `/mnt/d/lab-data/<你>` |
-| 公共区 | `D:\lab-data\Public` / `/mnt/d/lab-data/Public` |
-| Python base | `D:\ProgramData\anaconda3\python.exe` |
-| Conda envs | `C:\Users\<ADMIN_USER>\.conda\envs\<name>\python.exe` |
+| 个人工作区（Windows） | `<DATA_ROOT_WIN>\<你>` |
+| 个人工作区（WSL） | `<DATA_ROOT>/<你>` |
+| 公共区 | `<DATA_ROOT_WIN>\Public` / `<DATA_ROOT>/Public` |
+| Python base | `<PYTHON_BASE>` |
+| Conda envs | `<CONDA_ENVS>\<name>\python.exe` |
 | MCP 脚本推荐位置 | `C:\Users\<你>\AppData\Local\lab-mcp\lab_mcp.py` |
 | 私钥 | `C:\Users\<你>\.ssh\lab_ed25519` |
 | 公钥 | `C:\Users\<你>\.ssh\lab_ed25519.pub` |
@@ -1325,8 +1325,8 @@ MCP 已设置 `MSYS2_ARG_CONV_EXCL`，但仍建议原生 ssh。
 路径转换（WSL）：
 
 ```bash
-wslpath -w /mnt/d/Data\ and\ code/<LAB_USER>/proj
-# D:\lab-data\<LAB_USER>\proj
+wslpath -w /mnt/<drive>/Data\ and\ code/<user>/proj
+# <DATA_ROOT_WIN>\<user>\proj
 ```
 
 ## 附录 B：状态与接口矩阵

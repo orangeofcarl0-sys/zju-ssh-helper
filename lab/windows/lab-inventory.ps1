@@ -7,7 +7,9 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows\lab-inventory.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows\lab-inventory.ps1 -Out D:\tmp\lab-report
 param(
-    [string]$Out = ""
+    [string]$Out = "",
+    # Shared data root as seen by Windows; override with -DataRoot.
+    [string]$DataRoot = "D:\lab-data"
 )
 
 $ErrorActionPreference = "Continue"
@@ -52,8 +54,8 @@ $facts.task_jobworker = Try-Capture { & schtasks.exe /query /tn LAB-JobWorker /v
 $facts.tasks_lab = Try-Capture { Get-ScheduledTask -TaskName "LAB-*" | Select-Object TaskName, State }
 
 # ACL（只读）
-$facts.acl_tools = Try-Capture { & icacls.exe "D:\lab-data\Public\Tools" }
-$facts.acl_spool = Try-Capture { & icacls.exe "D:\lab-data\Public\Scratch\jobs" }
+$facts.acl_tools = Try-Capture { & icacls.exe (Join-Path $DataRoot "Public\Tools") }
+$facts.acl_spool = Try-Capture { & icacls.exe (Join-Path $DataRoot "Public\Scratch\jobs") }
 
 # Docker
 $facts.docker_version = Try-Capture { & docker.exe --version }
@@ -62,8 +64,8 @@ $facts.docker_df = Try-Capture { & docker.exe system df }
 # 目录存在性与大小
 $facts.paths = [ordered]@{}
 foreach ($p in @("D:\Lab", "C:\ProgramData\lab", "D:\ProgramData\docker-desktop-data",
-                 "D:\lab-data\Public\Scratch\jobs",
-                 "D:\lab-data\<LAB_USER>\dsh_plugin\.docker-desktop-data")) {
+                 (Join-Path $DataRoot "Public\Scratch\jobs"),
+                 (Join-Path $DataRoot "Public\Tools"))) {
     $facts.paths[$p] = [ordered]@{
         exists = (Test-Path -LiteralPath $p)
         size = Try-Capture {

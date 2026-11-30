@@ -8,11 +8,11 @@
 #
 # 用法：
 #   sudo -n bash bin/lab-inventory
-#   LAB_ROOT="/mnt/d/lab-data" REPORT_DIR=/var/lib/lab/reports/test bash bin/lab-inventory
+#   LAB_ROOT="/mnt/lab-data" REPORT_DIR=/var/lib/lab/reports/test bash bin/lab-inventory
 set -u
 umask 077
 
-LAB_ROOT="${LAB_ROOT:-/mnt/d/lab-data}"
+LAB_ROOT="${LAB_ROOT:-/mnt/lab-data}"
 PUBLIC_ROOT="$LAB_ROOT/Public"
 TS="$(date +%Y%m%d-%H%M%S)"
 REPORT_DIR="${REPORT_DIR:-/var/lib/lab/reports/$TS}"
@@ -39,7 +39,7 @@ log "摘要目录：$SUMMARY_DIR"
   # shellcheck disable=SC1091
   . /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}" || echo unknown
   echo "== wslconfig =="
-  cat /mnt/c/Users/a/.wslconfig 2>/dev/null || echo "(not readable)"
+  cat /mnt/<drive>/Users/<user>/.wslconfig 2>/dev/null || echo "(not readable)"
 } > "$REPORT_DIR/system.txt" 2>&1
 
 # ---------- 2. 账户 / sudoers ----------
@@ -166,7 +166,6 @@ tail -30 "$PUBLIC_ROOT/Scratch/lab-worker.log" > "$REPORT_DIR/worker-tail.txt" 2
 # ---------- 8. Docker vhdx（已知路径，不做深扫） ----------
 {
   for p in \
-    "$LAB_ROOT/<LAB_USER>/dsh_plugin/.docker-desktop-data/disk/docker_data.vhdx" \
     "$LAB_ROOT"/*/.docker-desktop-data/disk/docker_data.vhdx \
     "$LAB_ROOT"/*/*/.docker-desktop-data/disk/docker_data.vhdx; do
     [ -f "$p" ] || continue

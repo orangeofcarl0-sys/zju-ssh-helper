@@ -22,7 +22,7 @@ class RecoveryTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Database(os.path.join(self.tmp.name, "labd.db"))
         self.registry = ExecutorRegistry(self.db)
-        self.registry.register("w1", "<WORKSTATION>", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
+        self.registry.register("w1", "testworker", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
         self._insert("j1", '{"cpu_slots":4,"mem_mb":2048,"gpu":0}')
 
     def tearDown(self):
@@ -47,7 +47,7 @@ class RecoveryTest(unittest.TestCase):
         self._start()
         self.assertEqual(self.registry.workers["w1"].current, "j1")
         # Same worker_id reconnects (executor restarted in ~5s, so reap_stale never fires).
-        self.registry.register("w1", "<WORKSTATION>", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
+        self.registry.register("w1", "testworker", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
         self.assertIsNone(self.registry.workers["w1"].current)
         self.assertEqual(self.registry.workers["w1"].used_cpu, 0)
         # Delivered but never acknowledged -> requeued for a fresh attempt.
@@ -57,7 +57,7 @@ class RecoveryTest(unittest.TestCase):
     def test_reconnect_requeues_unstarted_jobs(self):
         job = {"id": "j1", "resources": {"cpu_slots": 4, "gpu": 0}}
         self.registry.assign(job)                    # admitted + queued in memory
-        self.registry.register("w1", "<WORKSTATION>", {})   # reconnect before next_job
+        self.registry.register("w1", "testworker", {})   # reconnect before next_job
         row = self.db.one("SELECT state, worker_id FROM jobs WHERE id='j1'")
         self.assertEqual(row["state"], "queued")
         self.assertIsNone(row["worker_id"])
@@ -74,7 +74,7 @@ class RecoveryTest(unittest.TestCase):
 
         # A fresh registry (new labd process) plus the executor reporting its live job.
         registry = ExecutorRegistry(self.db)
-        registry.register("w1", "<WORKSTATION>", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
+        registry.register("w1", "testworker", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
         result = registry.reconcile("w1", [{"job_id": "j1", "pid": 4242}])
         self.assertEqual(result["adopted"], ["j1"])
         self.assertEqual(result["lost"], [])
@@ -113,9 +113,9 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(self.db.one("SELECT state FROM jobs WHERE id='j1'")["state"], "running")
 
     def test_old_session_cannot_take_job(self):
-        w = self.registry.register("w1", "<WORKSTATION>", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
+        w = self.registry.register("w1", "testworker", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
         old_session = w.session
-        w2 = self.registry.register("w1", "<WORKSTATION>", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
+        w2 = self.registry.register("w1", "testworker", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
         self.assertGreater(w2.session, old_session)
 
         self.registry.assign({"id": "j1", "resources": {"cpu_slots": 1, "gpu": 0}})
@@ -132,21 +132,21 @@ class RecoveryTest(unittest.TestCase):
 
     def test_unacked_delivery_is_requeued_on_reconnect(self):
         self._start()                     # delivered, but `started` never reported
-        self.registry.register("w1", "<WORKSTATION>", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
+        self.registry.register("w1", "testworker", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
         row = self.db.one("SELECT state, retries, worker_id FROM jobs WHERE id='j1'")
         self.assertEqual((row["state"], row["retries"], row["worker_id"]), ("queued", 1, None))
 
     def test_acked_delivery_is_not_requeued(self):
         self._start()
         self.db.execute("UPDATE jobs SET pid=1234 WHERE id='j1'")   # executor.started arrived
-        self.registry.register("w1", "<WORKSTATION>", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
+        self.registry.register("w1", "testworker", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
         # A live executor never reconnects mid-job, so the owning session died with it.
         self.assertEqual(self.db.one("SELECT state FROM jobs WHERE id='j1'")["state"], "lost")
 
     def test_unacked_requeue_is_bounded(self):
         self._start()
         self.db.execute("UPDATE jobs SET retries=2 WHERE id='j1'")
-        self.registry.register("w1", "<WORKSTATION>", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
+        self.registry.register("w1", "testworker", {"cpu_slots": 8, "gpu_slots": 1, "max_jobs": 1})
         # Retry budget exhausted: do not requeue again; the session is gone, so the
         # outcome is unknown and the job is marked lost.
         row = self.db.one("SELECT state, retries FROM jobs WHERE id='j1'")
