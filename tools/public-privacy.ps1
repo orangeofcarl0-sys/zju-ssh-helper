@@ -100,7 +100,7 @@ foreach ($rel in $tracked) {
 
 Write-Host ''
 Write-Host ("=== public-privacy: {0} blockers, {1} private-doc hits, {2} text files ===" -f $blockers, $privateDocHits, $files)
-Write-Host 'docs/ops/ is reported separately (planned move to group/ops/), not counted as a blocker.'
+Write-Host 'docs/ops/ 是历史私有文档路径，已迁入 group/ops/；不应再出现在主仓库。'
 
 if ($WarnOnly) { exit 0 }
 exit [Math]::Min($blockers, 250)

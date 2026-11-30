@@ -1,7 +1,7 @@
 ﻿# doc-lint.ps1 — 文档与代码的一致性门
 #
 # 为什么需要：文档已经出现过"三套版本号、七个过期路径、引用不存在的脚本"，
-# 而组员接入只靠文档。这里只查机器能判定的四类事实，不做文风检查。
+# 而组员接入只靠文档。这里只查机器能判定的五类事实，不做文风检查。
 #
 # 用法: powershell -File tools\doc-lint.ps1    （退出码 = 失败项数）
 $ErrorActionPreference = 'Stop'
@@ -14,12 +14,12 @@ function Ok([string]$m) { Write-Host ("[ ok ] " + $m) }
 function Read-Doc([string]$Path) { Get-Content -LiteralPath $Path -Raw -Encoding UTF8 }
 
 $docFiles = @()
-foreach ($p in @('docs', 'lab', 'lab-mcp', 'client')) {
+foreach ($p in @('docs', 'lab', 'lab-mcp', 'client', 'group.example')) {
     $dir = Join-Path $root $p
     if (Test-Path $dir) { $docFiles += @(Get-ChildItem -Path $dir -Recurse -Filter *.md -File) }
 }
 $docFiles += @(Get-Item (Join-Path $root 'README.md'))
-$docFiles = $docFiles | Where-Object { $_.FullName -notlike '*\bin\*' -and $_.FullName -notlike '*\dist\*' } | Sort-Object FullName -Unique
+$docFiles = $docFiles | Where-Object { $_.FullName -notlike '*\bin\*' -and $_.FullName -notlike '*\dist\*' -and $_.FullName -notlike '*\reports\*' } | Sort-Object FullName -Unique
 
 # 1) 过期路径（只查 lab-orchestrator/ 这个重构前的目录名；
 #    仓库根的绝对路径是本机正确路径，不算过期）
@@ -107,6 +107,28 @@ foreach ($f in $docFiles) {
     if ($t -match 'tools/sync-public\.ps1') { Bad ($f.Name + ': 仍引用已删除的 tools/sync-public.ps1'); $staleRefs++ }
 }
 if ($staleRefs -eq 0) { Ok '无已移动/删除路径引用' }
+
+# 3e) Markdown 相对链接必须指向仓库内存在的文件（只查文件部分，不校验锚点）。
+#     公开仓库里不允许链到 group/（私有 clone），所以这里不做例外。
+$badLinks = 0
+foreach ($f in $docFiles) {
+    $text = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8
+    foreach ($m in [regex]::Matches($text, '\]\(([^)]+)\)')) {
+        $raw = $m.Groups[1].Value.Trim()
+        if ($raw -match '^(?:https?:|mailto:|#)') { continue }
+        # 去掉可选的 title（"..."）和锚点
+        $target = ($raw -split '\s+"')[0]
+        $target = ($target -split '#')[0].Trim()
+        if (-not $target -or $target -match '^<.*>$') { continue }
+        $target = $target -replace '\\', '/'
+        $candidate = Join-Path $f.DirectoryName $target
+        if (-not (Test-Path -LiteralPath $candidate)) {
+            Bad ($f.Name + ': 相对链接不存在 ' + $target)
+            $badLinks++
+        }
+    }
+}
+if ($badLinks -eq 0) { Ok 'Markdown 相对链接均可解析' }
 
 # 4) 所有 MCP 配置 JSON 块必须能解析
 $badJson = 0

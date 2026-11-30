@@ -107,7 +107,7 @@ def validate_submit(user: dict, params: Dict[str, Any], config: Config) -> Decis
         ])
 
     if kind == "shell" and user["role"] != "admin":
-        return Decision(False, "deny", ["shell 作业仅管理员可用；成员请用 matlab/python/container"])
+        return Decision(False, "deny", ["shell 作业仅管理员可用；成员请用 python"])
 
     argv = params.get("argv")
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
