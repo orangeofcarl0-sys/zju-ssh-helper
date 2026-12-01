@@ -1,5 +1,6 @@
 {
   "lab_host": "<LAB_HOST>",
   "lab_port": 2222,
-  "remote_client": "/opt/lab/bin/labd-client"
+  "remote_client": "/opt/lab/bin/labd-client",
+  "workspace_root": ""
 }

@@ -68,7 +68,7 @@ $notes = @"
 | ``zju-ssh-helper-$tag.zip`` | 完整公开源码快照（client + lab-mcp + lab + docs） |
 | ``zju-ssh-v1.5.1-windows.zip`` | Windows 客户端 |
 | ``zju-ssh-v1.5.1-macos.zip`` | macOS / Linux 客户端 |
-| ``lab-mcp-0.2.0.zip`` | 独立 MCP 工具（组员需另配 group/config.local.json） |
+| ``lab-mcp-0.3.0.zip`` | 独立 MCP 工具（组员需另配 group/config.local.json） |
 | ``SHA256SUMS.txt`` | 完整性校验 |
 
 ### 组员

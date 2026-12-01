@@ -1,11 +1,11 @@
-# P1 状态快照（2026-12-01）
+# P1 状态快照（2026-12-02）
 
 > **这是什么**：工作站编排层 P1 的**状态快照**与实测记录，不是长期操作手册。
 > 长期事实见 [`../lab/README.md`](../lab/README.md)、[`../lab/deploy/README.md`](../lab/deploy/README.md)、
 > [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)；身份策略见
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)。
 >
-> 版本：`labd 0.1.0` / `lab-mcp 0.2.0` / 客户端 `v1.5.1`。
+> 版本：`labd 0.1.0` / `lab-mcp 0.3.0` / 客户端 `v1.5.1`。
 > 本页中的主机、账户、路径均用占位符；真实值只在私有 `group/`。
 
 ---
@@ -23,7 +23,8 @@
 | MATLAB | 在 `labrunner` 下挂起（许可证绑定管理员交互账户）；`labctl run matlab` 转发到 legacy worker，实测 `matlab-ok` |
 | 连续作业/自愈 | 任务指向 `lab-exec-launcher.ps1`；连续两个 Python 作业（111/222）均 `done`，任务保持 `Running` |
 | SSH 传输 | Windows `ssh -N -L <动态空闲端口>:/run/labd-exec/exec.sock` → WSL Unix socket → labd（端口每次连接现选） |
-| MCP MVP | `lab-mcp/`（0.2.0，纯 env）；`initialize` / `tools/list` / 四个工具 |
+| MCP MVP | `lab-mcp/`（0.2.0 基线，后续 0.3.0 补工作区上下文）；`initialize` / `tools/list` / 四个工具 |
+| MCP 工作区上下文 | 0.3.0：`initialize.instructions` 带个人工作区；`lab_job` 省略 `cwd` 时默认 `LAB_WORKSPACE`，`project_id` 按工作区首段推断 |
 | 兜底管理员 | 随机密码（DPAPI 封存）、需要密码、登录界面隐藏 |
 | 权限 | `labexec` 系统账户 + 强制命令；`labrunner` 非管理员 + SeBatchLogonRight |
 
@@ -54,8 +55,8 @@
 
 ## 3. 单仓库与公开计划
 
-- `lab-mcp/` 顶层化（与 `client/` 平级），版本 **0.2.0**：`LAB_HOST`/`LAB_USER`/`LAB_KEY`
-  必填，代码里不再有真实地址/账户/密钥路径。
+- `lab-mcp/` 顶层化（与 `client/` 平级），版本 **0.3.0**：`LAB_HOST`/`LAB_USER`/`LAB_KEY`
+  必填，`LAB_WORKSPACE` 可选；代码里不再有真实地址/账户/密钥路径。
 - 私有信息收进 `group/`（gitignore）：真实 host/port、精确 denylist、运维记录；
   仓库只提交 `group.example/` 模板。
 - 公开镜像 `zju-ssh` 已删除，不再提供历史 Release；本仓库当前 **public**（2026-12-01）。

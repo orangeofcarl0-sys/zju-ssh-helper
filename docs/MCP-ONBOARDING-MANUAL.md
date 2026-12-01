@@ -13,7 +13,7 @@
 > **不想照着做？** 把 [`ONBOARDING-PROMPT.md`](ONBOARDING-PROMPT.md) 里的 prompt
 > 粘给你的 agent，它会按同样的步骤执行并给你验收表。
 >
-> **最后核对**：2026-12-01（`lab-mcp 0.2.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.3.0` / `labd 0.1.0`）。
 
 ---
 
@@ -104,7 +104,7 @@ Test-NetConnection <LAB_HOST> -Port 2222 -InformationLevel Quiet
 
 1. 打开 [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)；
 2. 下载完整包 `zju-ssh-helper-vYYYY.MM.DD.zip`（含 `lab-mcp/` 和 `docs/`），
-   或只下载 `lab-mcp-0.2.0.zip`；
+   或只下载 `lab-mcp-0.3.0.zip`；
 3. 解压到独立目录；
 4. 向管理员私下要 `config.local.json`，放到与 `lab-mcp/` **平级**的 `group/`：
 
@@ -289,7 +289,9 @@ bash install.sh --user <LAB_USER>
 2. 用 `SHA256SUMS.txt` 校验 `lab_mcp.py`；
 3. 复制到 `%LOCALAPPDATA%\lab-mcp\lab_mcp.py`（macOS/Linux 是
    `${XDG_DATA_HOME:-~/.local/share}/lab-mcp/`）；
-4. 生成 `mcp-config.json`，含 host/port/user/key 路径。
+4. 生成 `mcp-config.json`，含 host/port/user/key 路径；配置里有 `workspace_root`
+   时还会派生 `LAB_WORKSPACE`（个人工作区）。没有 `workspace_root` 时可用
+   `-Workspace` / `--workspace` 显式指定。
 
 装完先验版本：
 
@@ -297,8 +299,8 @@ bash install.sh --user <LAB_USER>
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
 ```
 
-应输出 `{"name": "lab-mcp", "version": "0.2.0"}`。低于 0.2.0 的包可能仍带硬编码
-连接信息，必须回 §1.5 换新版。
+应输出 `{"name": "lab-mcp", "version": "0.3.0"}`。低于 0.3.0 的包没有工作区上下文，
+建议回 §1.5 换新版。
 
 不要：
 
@@ -322,6 +324,7 @@ $env:LAB_PORT='2222'
 $env:LAB_USER='<LAB_USER>'
 $env:LAB_KEY="$env:USERPROFILE\.ssh\lab_ed25519"
 $env:LAB_REMOTE_CLIENT='/opt/lab/bin/labd-client'
+$env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 ```
 
 问工具列表：
@@ -373,7 +376,7 @@ lab_usage
 
 - **合并**进已有配置，不要整文件覆盖；
 - `command` / `args` 用安装器打印的值；
-- `env` 五个变量原样复制；
+- `env` 六个变量原样复制（没有 `LAB_WORKSPACE` 时就是五个）；
 - `LAB_KEY` 是**路径**，不是私钥内容；
 - JSON 里反斜杠写两个（`\\`），TOML 里用单引号字面量或正斜杠；
 - 改完**重启客户端**。
@@ -392,7 +395,8 @@ ZCode 的结构是：
           "LAB_PORT": "2222",
           "LAB_USER": "<LAB_USER>",
           "LAB_KEY": "C:\\Users\\<你>\\.ssh\\lab_ed25519",
-          "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client"
+          "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client",
+          "LAB_WORKSPACE": "<DATA_ROOT_WIN>\\<LAB_USER>"
         }
       }
     }
@@ -421,7 +425,7 @@ Codex 桌面版也可以图形化添加：`Ctrl+,` → 搜 `MCP` → **MCP 服�
 
 > 用 `lab_job` 提交一个 python 作业：`kind=python`，
 > `argv=["<PYTHON_BASE>","-c","print(12345)"]`，
-> `cwd="<DATA_ROOT_WIN>/<你的用户名>"`，`class=cpu`，`timeout_sec=60`，
+> `cwd="<LAB_WORKSPACE>"`（可省略，默认就是个人工作区），`class=cpu`，`timeout_sec=60`，
 > `resources={cpu_slots:1, mem_mb:512, gpu:0}`。
 > 拿到 job_id 后用 get 和 logs 跟到结束，把退出码和日志原文报给我。
 
@@ -433,7 +437,8 @@ Codex 桌面版也可以图形化添加：`Ctrl+,` → 搜 `MCP` → **MCP 服�
 |---|---|---|
 | `kind` | 成员只用 `python` | `matlab`/`shell` 被拒绝；`container` 已移除 |
 | `argv` | 命令 + 参数数组 | **Windows 路径**；`argv[0]` 必须是允许的 Python |
-| `cwd` | 工作目录 | `<DATA_ROOT_WIN>\<你>\...`；`/mnt/...` 打不开 |
+| `cwd` | 工作目录 | 可省略，默认 `LAB_WORKSPACE`；显式写时用 `<LAB_WORKSPACE>\<project>`，`/mnt/...` 打不开 |
+| `project_id` | 项目名（可选） | 省略时按 cwd 推断：工作区下第一段目录名 |
 | `class` | `cpu` / `gpu` / `batch` / `io` / `interactive` | 影响排队 |
 | `timeout_sec` | 超时秒数 | 一定要设；超时杀整棵进程树 |
 | `resources` | `cpu_slots` / `mem_mb` / `gpu` | 写真实值 |
@@ -484,7 +489,7 @@ Block 规则。工作站有 `LAB-ClashSSHGuard` 自动处理；复发时让管�
 
 1. 先跑 §7 本地自测；
 2. 自测过了但没有：配置语法/路径错，或没重启客户端；
-3. Codex 报 `timed out awaiting tools/list` → 版本低于 0.2.0。
+3. Codex 报 `timed out awaiting tools/list` → 版本低于 0.2.0（当前应使用 0.3.0）。
 
 ### F6 作业立刻 failed
 
@@ -493,7 +498,7 @@ Block 规则。工作站有 `LAB-ClashSSHGuard` 自动处理；复发时让管�
 
 ### F7 策略拒绝 `cwd`
 
-`cwd` 必须是 Windows 能打开的路径（`<DATA_ROOT_WIN>\<你>\...`）。
+`cwd` 必须是 Windows 能打开的路径（`<LAB_WORKSPACE>\...` 或显式 `<DATA_ROOT_WIN>\...`）。
 `/mnt/...` 是 WSL 视角，Windows 执行器会报 `directory name is invalid`。
 别人的目录只告警，不拒绝。
 

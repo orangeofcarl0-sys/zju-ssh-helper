@@ -17,12 +17,23 @@ jobs:
         shell: powershell
         working-directory: client
         run: .\release\release-gate.ps1
-      - name: lab-mcp 安装器（Windows dry-run）
+      - name: lab-mcp 安装器（Windows workspace 渲染）
         shell: powershell
         run: |
           $cfg = Join-Path $env:RUNNER_TEMP 'lab-mcp-ci.json'
-          Set-Content -LiteralPath $cfg -Encoding UTF8 -Value '{"lab_host":"192.0.2.10","lab_port":2222,"remote_client":"/opt/lab/bin/labd-client"}'
-          .\lab-mcp\install.ps1 -User test -Config $cfg -Dest (Join-Path $env:RUNNER_TEMP 'lab-mcp-test') -DryRun
+          Set-Content -LiteralPath $cfg -Encoding UTF8 -Value '{"lab_host":"192.0.2.10","lab_port":2222,"remote_client":"/opt/lab/bin/labd-client","workspace_root":"D:\\lab-data"}'
+          $dest = Join-Path $env:RUNNER_TEMP 'lab-mcp-test'
+          .\lab-mcp\install.ps1 -User test -Config $cfg -Dest $dest
+          $mcp = Get-Content (Join-Path $dest 'mcp-config.json') -Raw | ConvertFrom-Json
+          if ($mcp.mcpServers.lab.env.LAB_WORKSPACE -ne 'D:\lab-data\test') {
+            throw "LAB_WORKSPACE not derived: $($mcp.mcpServers.lab.env.LAB_WORKSPACE)"
+          }
+          $dest2 = Join-Path $env:RUNNER_TEMP 'lab-mcp-test-override'
+          .\lab-mcp\install.ps1 -User test -Config $cfg -Dest $dest2 -Workspace 'D:\lab-data\TEST'
+          $mcp2 = Get-Content (Join-Path $dest2 'mcp-config.json') -Raw | ConvertFrom-Json
+          if ($mcp2.mcpServers.lab.env.LAB_WORKSPACE -ne 'D:\lab-data\TEST') {
+            throw "-Workspace override lost: $($mcp2.mcpServers.lab.env.LAB_WORKSPACE)"
+          }
 
   labd-tests:
     runs-on: ubuntu-latest
@@ -51,12 +62,18 @@ jobs:
       - name: lab-mcp 单元测试
         working-directory: lab-mcp
         run: python -m unittest discover -s tests -v
-      - name: 安装器语法与 dry-run
+      - name: 安装器语法与 workspace 渲染
         run: |
           bash -n lab-mcp/install.sh
-          printf '%s\n' '{"lab_host":"192.0.2.10","lab_port":2222,"remote_client":"/opt/lab/bin/labd-client"}' > /tmp/lab-mcp-ci.json
-          bash lab-mcp/install.sh --user test --config /tmp/lab-mcp-ci.json \
-            --dest /tmp/lab-mcp-test --dry-run
+          printf '%s\n' '{"lab_host":"192.0.2.10","lab_port":2222,"remote_client":"/opt/lab/bin/labd-client","workspace_root":"D:\\lab-data"}' > /tmp/lab-mcp-ci.json
+          out=$(bash lab-mcp/install.sh --user test --config /tmp/lab-mcp-ci.json \
+            --dest /tmp/lab-mcp-test --dry-run)
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | grep -F '"LAB_WORKSPACE": "D:\\lab-data\\test"'
+          out2=$(bash lab-mcp/install.sh --user test --config /tmp/lab-mcp-ci.json \
+            --dest /tmp/lab-mcp-test2 --workspace 'D:\lab-data\TEST' --dry-run)
+          printf '%s\n' "$out2"
+          printf '%s\n' "$out2" | grep -F '"LAB_WORKSPACE": "D:\\lab-data\\TEST"'
 
   public-privacy:
     runs-on: windows-latest

@@ -9,7 +9,7 @@
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)；
 > 管理员操作见 [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md)。
 >
-> **最后核对**：2026-11-30（`lab-mcp 0.2.0` / `labd 0.1.0`）。字段与行为以代码为准；
+> **最后核对**：2026-12-02（`lab-mcp 0.3.0` / `labd 0.1.0`）。字段与行为以代码为准；
 > 本文与代码不一致时，先改本文。
 
 ---
@@ -52,7 +52,7 @@
 | **执行器 / labrunner** | Windows 侧的非管理员执行账户，通过 SSH 反向拉取作业 |
 | **成员** | 有个人 Linux 账户、能提交作业的人 |
 | **管理员** | 能开户、发钥、看全队列、维护 labd 的人 |
-| **job** | 一次 typed 作业：`kind` + `argv` + `cwd` + 资源 + 超时 |
+| **job** | 一次 typed 作业：`kind` + `argv` + `cwd`（可省略，默认工作区）+ 资源 + 超时 |
 | **enrollment** | 把成员公钥登记到其 Linux 账户的 `authorized_keys` |
 | **legacy worker** | MATLAB 专用旧通道，以管理员交互账户运行 |
 
@@ -115,7 +115,7 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `kind` | `python` / `matlab` / `container` | 评估用；成员实际只提交 `python`。schema 里仍保留 `container` 是历史字段，`submit` 会拒绝 |
+| `kind` | `python` / `matlab` | 评估用；成员实际只提交 `python`。`container` 已从 schema 和 labd 移除 |
 | `class` | `interactive` / `cpu` / `gpu` / `batch` / `io` | 资源类别 |
 | `est_sec` | 整数 | 预估时长（秒），默认 1800 |
 | `est_mem_gb` | 数字 | 预估内存（GB） |
@@ -169,13 +169,13 @@
 |---|---|---|
 | `kind` | 是 | 成员只用 `python`；`matlab`/`shell` 对成员拒绝；`container` 已移除 |
 | `argv` | 是 | 非空字符串数组；`argv[0]` 必须是允许的解释器 |
-| `cwd` | 是 | **Windows 路径**，必须在允许的根目录下；跨成员目录会警告 |
+| `cwd` | 否（推荐显式） | **Windows 路径**；省略时用 `LAB_WORKSPACE`。显式时必须在允许的根目录下；跨成员目录会警告 |
 | `class` | 否 | 默认 `cpu`；`interactive`/`cpu`/`gpu`/`batch`/`io` |
 | `timeout_sec` | 强烈建议 | 1–259200（72h）；不填可能一直跑 |
 | `est_sec` | 否 | 排队 ETA 用；不填按类别估算 |
 | `resources` | 否 | `{cpu_slots, mem_mb, gpu}`；`cpu_slots` 1–64，`mem_mb>0`，`gpu` 0/1 |
 | `env` | 否 | 字符串键值对；**不要放秘密**，会入库/审计 |
-| `project_id` | 否 | 项目标识，便于统计 |
+| `project_id` | 否 | 项目标识；省略时按 cwd 推断（工作区下第一段目录名） |
 | `priority` | 否 | 0–100，默认 0；不是抢占 |
 | `idempotency_key` | 否 | 重试去重；只对未结束作业生效 |
 
@@ -187,7 +187,8 @@
   "state": "queued",
   "warnings": [],
   "queue_position": 1,
-  "eta_seconds": 1800
+  "eta_seconds": 1800,
+  "cwd": "<LAB_WORKSPACE>"
 }
 ```
 
@@ -200,7 +201,7 @@
 {
   "kind": "python",
   "argv": ["<PYTHON_BASE>", "-c", "print(12345)"],
-  "cwd": "<DATA_ROOT_WIN>\\<你的用户名>",
+  "cwd": "<LAB_WORKSPACE>",
   "class": "interactive",
   "timeout_sec": 60,
   "resources": {"cpu_slots": 1, "mem_mb": 512, "gpu": 0}
@@ -214,10 +215,10 @@
   "kind": "python",
   "argv": [
     "<CONDA_ENVS>\\lstm_env\\python.exe",
-    "<DATA_ROOT_WIN>\\<你的用户名>\\proj\\train.py",
+    "<LAB_WORKSPACE>\\proj\\train.py",
     "--epochs", "10"
   ],
-  "cwd": "<DATA_ROOT_WIN>\\<你的用户名>\\proj",
+  "cwd": "<LAB_WORKSPACE>\\proj",
   "class": "gpu",
   "timeout_sec": 7200,
   "est_sec": 3600,
@@ -233,8 +234,8 @@
 ```json
 {
   "kind": "python",
-  "argv": ["<PYTHON_BASE>", "<DATA_ROOT_WIN>\\<你的用户名>\\proj\\batch.py"],
-  "cwd": "<DATA_ROOT_WIN>\\<你的用户名>\\proj",
+  "argv": ["<PYTHON_BASE>", "<LAB_WORKSPACE>\\proj\\batch.py"],
+  "cwd": "<LAB_WORKSPACE>\\proj",
   "class": "batch",
   "timeout_sec": 21600,
   "est_sec": 14400,
@@ -299,7 +300,7 @@
 
 | 用途 | 作业里用（Windows） | 终端里用（WSL） |
 |---|---|---|
-| 个人工作区 | `<DATA_ROOT_WIN>\<你>` | `<DATA_ROOT>/<你>` |
+| 个人工作区 | `<LAB_WORKSPACE>`（实际路径由安装器写出） | `<DATA_ROOT>/<你>` |
 | 公共区 | `<DATA_ROOT_WIN>\Public` | `<DATA_ROOT>/Public` |
 | Python base | `<PYTHON_BASE>` | 由管理员给出的 WSL 路径 |
 | Conda envs | `<CONDA_ENVS>\<name>\python.exe` | 同上 |
@@ -307,6 +308,8 @@
 规则：
 
 - 作业的 `cwd` / `argv` 用 **Windows 路径**；执行器在 Windows 上。
+- `cwd` 可以省略，MCP 会用 `<LAB_WORKSPACE>`；新项目建议显式用
+  `<LAB_WORKSPACE>\<project>`，避免把不同项目的文件堆在工作区根目录。
 - `/mnt/<drive>/...` 是 WSL 视角，Windows 执行器会报 `directory name is invalid`。
 - 在 WSL 里可以用 `wslpath -w /mnt/<drive>/...` 转换。
 - 只写自己的目录；跨成员目录只读，写入前征得对方同意。
@@ -426,22 +429,25 @@ MATLAB 的在线/命名用户许可证绑定管理员的交互账户；在 `labr
 你有 MCP server `lab`，工具：lab_workstation / lab_plan / lab_job / lab_usage。
 
 规则：
-1. 提交远程作业前必须先调用 lab_workstation 看执行器；workers 为空时告知用户并停止，
+1. 个人工作区是 <LAB_WORKSPACE>；lab_job 省略 cwd 时默认用它。新项目用
+   <LAB_WORKSPACE>\<project>，project_id 省略时按工作区下第一段目录推断；
+   不要写入其他成员目录。
+2. 提交远程作业前必须先调用 lab_workstation 看执行器；workers 为空时告知用户并停止，
    不要假装已提交。
-2. 提交前调用 lab_plan。只有 placement=remote 或用户明确要求远程时才提交；
+3. 提交前调用 lab_plan。只有 placement=remote 或用户明确要求远程时才提交；
    placement=local 时建议本机运行，不要擅自提交。
-3. 提交前把 kind/argv/cwd/class/resources/timeout_sec 展示给用户确认；
+4. 提交前把 kind/argv/cwd/class/resources/timeout_sec 展示给用户确认；
    GPU、预计 >10 分钟、mem_mb > 8GB 必须确认。
-4. 不要设置 force_remote，除非用户明确说“强制远程”。
-5. 只提交 kind=python；不要提交 matlab（用 `labctl run matlab`）、shell、container。
-6. argv[0] 用允许的 Windows Python：<PYTHON_BASE> 或已授权 conda 环境；
-   cwd 用 <DATA_ROOT_WIN>\<用户名>\...，不要用 /mnt/... 作为 job cwd。
-7. 绝不请求、读取、回显、记录私钥、密码、token；不要把秘密放进 argv/env。
-8. 不要跨用户目录写入；只读也要在报告中说明。
-9. 提交后每 10–30 秒用 lab_job get 查一次；失败时用 logs 取最后 200 行；
-   不要静默重试超过 2 次；重试用 idempotency_key。
-10. 完成后报告 job_id、state、exit_code、日志摘要、产物路径；提醒用户清理中间文件。
-11. 不要承诺 MCP 做不到的事：不能 sudo、不能改系统、不能恢复误删、
+5. 不要设置 force_remote，除非用户明确说“强制远程”。
+6. 只提交 kind=python；不要提交 matlab（用 `labctl run matlab`）或 shell。
+7. argv[0] 用允许的 Windows Python：<PYTHON_BASE> 或已授权 conda 环境；
+   cwd 用 <LAB_WORKSPACE>\...，不要用 /mnt/... 作为 job cwd。
+8. 绝不请求、读取、回显、记录私钥、密码、token；不要把秘密放进 argv/env。
+9. 不要跨用户目录写入；只读也要在报告中说明。
+10. 提交后每 10–30 秒用 lab_job get 查一次；失败时用 logs 取最后 200 行；
+    不要静默重试超过 2 次；重试用 idempotency_key。
+11. 完成后报告 job_id、state、exit_code、日志摘要、产物路径；提醒用户清理中间文件。
+12. 不要承诺 MCP 做不到的事：不能 sudo、不能改系统、不能恢复误删、
     不能上传本地文件、不能唤醒 agent。
 ```
 
@@ -509,7 +515,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o StrictHostKeyChecking=acce
 
 1. 先跑本地 stdio 自测（见手册 §7）——自测不过，客户端怎么配都没用；
 2. 自测过了但没有：配置语法/路径错，或**没重启客户端**；
-3. Codex 报 `timed out awaiting tools/list after 30s`：确认 `lab_mcp.py` ≥ 0.2.0；
+3. Codex 报 `timed out awaiting tools/list after 30s`：确认 `lab_mcp.py` ≥ 0.3.0；
 4. 仍不通：临时设 `LAB_MCP_DEBUG=<日志路径>` 抓 JSON-RPC 帧，复现后移除。
 
 ### F6 `labd 调用失败` / `No such file or directory`
@@ -626,7 +632,7 @@ P2 才规划；当前没有这个能力。
 
 | 目标 | 值 |
 |---|---|
-| 个人工作区（Windows） | `<DATA_ROOT_WIN>\<你>` |
+| 个人工作区（Windows） | `<LAB_WORKSPACE>`（安装器写出） |
 | 个人工作区（WSL） | `<DATA_ROOT>/<你>` |
 | 公共区 | `<DATA_ROOT_WIN>\Public` / `<DATA_ROOT>/Public` |
 | Python base | `<PYTHON_BASE>` |
@@ -645,6 +651,7 @@ P2 才规划；当前没有这个能力。
 | `LAB_KEY` | 是 | 私钥路径 |
 | `LAB_PORT` | 否 | 默认 `2222` |
 | `LAB_REMOTE_CLIENT` | 否 | 默认 `/opt/lab/bin/labd-client` |
+| `LAB_WORKSPACE` | 否 | 个人工作区（工作站 Windows 路径）；省略时 `cwd` 必须显式给 |
 | `LAB_SSH` | 否 | 自定义 ssh 可执行文件 |
 | `LAB_MCP_DEBUG` | 否 | JSON-RPC 帧日志路径（排错用） |
 
@@ -677,15 +684,17 @@ ssh-keygen -R "[<LAB_HOST>]:2222"
 
 ## 附录 C：版本与更新
 
-- 当前 `lab_mcp.py` 版本：`0.2.0`（`lab_mcp.py --version` 可查）；
+- 当前 `lab_mcp.py` 版本：`0.3.0`（`lab_mcp.py --version` 可查）；
 - 更新：下载新 Release（或换新 zip）→ 重跑 `lab-mcp/install.ps1` / `install.sh` → 重启客户端；
 - 旧文件会备份成 `.bak-<时间戳>`；
+- 0.3.0 起 `initialize` 会带工作区说明；`lab_job` 省略 `cwd` 时默认用 `LAB_WORKSPACE`；
 - 工具 schema 变更会升 minor 并在组内公告；不要回滚到来源不明的旧包。
 
 ## 附录 D：客户端配置模板
 
 安装器生成的 `mcp-config.json` 是通用 `mcpServers` 结构；不同客户端的放置方式如下。
-`<lab_mcp.py 路径>` 用安装器打印的绝对路径；`env` 五个变量原样复制。
+`<lab_mcp.py 路径>` 用安装器打印的绝对路径；`env` 六个变量原样复制
+（没有 `LAB_WORKSPACE` 时就是五个）。
 
 ### Codex（TOML）
 
@@ -702,6 +711,7 @@ LAB_PORT = "2222"
 LAB_USER = "<LAB_USER>"
 LAB_KEY = '<私钥路径>'
 LAB_REMOTE_CLIENT = "/opt/lab/bin/labd-client"
+LAB_WORKSPACE = '<DATA_ROOT_WIN>\<LAB_USER>'
 ```
 
 TOML 里 Windows 路径用**单引号字面量**，避免 `\` 被当转义；也可以全用正斜杠。
@@ -721,7 +731,8 @@ TOML 里 Windows 路径用**单引号字面量**，避免 `\` 被当转义；也
         "LAB_PORT": "2222",
         "LAB_USER": "<LAB_USER>",
         "LAB_KEY": "C:\\Users\\<你>\\.ssh\\lab_ed25519",
-        "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client"
+        "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client",
+        "LAB_WORKSPACE": "<DATA_ROOT_WIN>\\<LAB_USER>"
       }
     }
   }
@@ -744,7 +755,8 @@ TOML 里 Windows 路径用**单引号字面量**，避免 `\` 被当转义；也
           "LAB_PORT": "2222",
           "LAB_USER": "<LAB_USER>",
           "LAB_KEY": "C:\\Users\\<你>\\.ssh\\lab_ed25519",
-          "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client"
+          "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client",
+          "LAB_WORKSPACE": "<DATA_ROOT_WIN>\\<LAB_USER>"
         }
       }
     }

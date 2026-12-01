@@ -5,7 +5,7 @@
 > **完整步骤**：[`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
 > **字段/排错**：[`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
 >
-> **最后核对**：2026-12-01（`lab-mcp 0.2.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.3.0` / `labd 0.1.0`）。
 
 ## 0. 先确认
 
@@ -14,7 +14,7 @@
 - [ ] Windows 有 `ssh.exe`：`ssh -V`。
 - [ ] 有 Python 3.9+：`py -3 --version`。
 - [ ] 二选一：拿到管理员发的 `group-<ver>.zip`，或从 GitHub Releases 下载了完整包 /
-  `lab-mcp-0.2.0.zip`。
+  `lab-mcp-0.3.0.zip`。
 - [ ] 解压后 `lab-mcp/` 与 `group/config.local.json` **平级**（group zip 已内置；
   公开包把管理员另发的 config 放进 `group/`）。
 
@@ -73,11 +73,12 @@ bash install.sh --user <LAB_USER>
 ```
 
 安装器读取 `../group/config.local.json`、校验 `SHA256SUMS.txt`，生成 `mcp-config.json`。
-先确认版本：
+配置里有 `workspace_root` 时会派生 `LAB_WORKSPACE`（个人工作区），`lab_job` 省略
+`cwd` 时默认用它。先确认版本：
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.2.0"}
+# {"name": "lab-mcp", "version": "0.3.0"}
 ```
 
 再把其中的 `mcpServers` 合并进客户端配置，重启客户端。
@@ -92,6 +93,7 @@ py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
 $env:LAB_HOST='<LAB_HOST>'; $env:LAB_PORT='2222'; $env:LAB_USER='<LAB_USER>'
 $env:LAB_KEY="$env:USERPROFILE\.ssh\lab_ed25519"
 $env:LAB_REMOTE_CLIENT='/opt/lab/bin/labd-client'
+$env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 
 '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' |
   py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" |
@@ -110,7 +112,7 @@ $env:LAB_REMOTE_CLIENT='/opt/lab/bin/labd-client'
 
 > 用 `lab_job` 提交一个 python 作业：`kind=python`，
 > `argv=["<PYTHON_BASE>","-c","print(12345)"]`，
-> `cwd="<DATA_ROOT_WIN>/<你的用户名>"`，`class=cpu`，`timeout_sec=60`，
+> `cwd="<LAB_WORKSPACE>"`（可省略，默认就是个人工作区），`class=cpu`，`timeout_sec=60`，
 > `resources={cpu_slots:1, mem_mb:512, gpu:0}`。
 > 拿到 job_id 后用 get 和 logs 跟到结束，报退出码和日志原文。
 

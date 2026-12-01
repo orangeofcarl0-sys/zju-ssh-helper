@@ -42,6 +42,15 @@ foreach ($k in @('lab_host', 'lab_port', 'remote_client')) {
 if ([string]$conn.lab_host -match '^<.*>$') {
     throw 'group/config.local.json still has a placeholder lab_host.'
 }
+if ($conn.workspace_root) {
+    $wr = [string]$conn.workspace_root
+    if ($wr -match '^<.*>$') {
+        throw 'group/config.local.json still has a placeholder workspace_root.'
+    }
+    if ($wr -notmatch '^[A-Za-z]:[\\/]' -and $wr -notmatch '^\\\\') {
+        throw "group/config.local.json workspace_root must be a Windows absolute path: $wr"
+    }
+}
 
 $tool = Join-Path $src 'lab_mcp.py'
 $text = [System.IO.File]::ReadAllText($tool)
@@ -102,7 +111,9 @@ lab-mcp $version — 组内包（私有，勿外传）
 3. 先看 docs/MCP-QUICKSTART.md。
 
 本包已包含 group/config.local.json（真实工作站连接参数），
-安装器会自动读取；不要把它提交到仓库或发到公开渠道。
+安装器会自动读取；配置里的 workspace_root 会派生每个人的 LAB_WORKSPACE。
+需要覆盖工作区时加 -Workspace "<DATA_ROOT_WIN>\<用户名>"。
+不要把它提交到仓库或发到公开渠道。
 
 docs/ 是成员文档副本；其中指向仓库其他目录（如 ../client/）的链接，
 需要回到公开仓库查看。

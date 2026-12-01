@@ -10,11 +10,13 @@ Tools: lab_workstation, lab_plan, lab_job, lab_usage.
 
 Identity is supplied by the environment, never hard-coded:
   LAB_HOST (required), LAB_USER (required), LAB_KEY (required),
-  LAB_PORT (default 2222), LAB_REMOTE_CLIENT (default /opt/lab/bin/labd-client).
+  LAB_PORT (default 2222), LAB_REMOTE_CLIENT (default /opt/lab/bin/labd-client),
+  LAB_WORKSPACE (optional: remote Windows workspace used as the default job cwd).
 """
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import platform
 import shlex
@@ -24,7 +26,7 @@ import sys
 from typing import Any, Dict, List, Optional
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "lab-mcp", "version": "0.2.0"}
+SERVER_INFO = {"name": "lab-mcp", "version": "0.3.0"}
 
 # Connection identity is deliberately NOT baked in: this file is a public,
 # generic tool.  The installer (or your MCP client config) supplies these.
@@ -51,6 +53,40 @@ def missing_env() -> List[str]:
     re-importing this module.
     """
     return [name for name in REQUIRED_ENV if not os.environ.get(name)]
+
+
+def workspace() -> str:
+    """Return the configured remote workspace (a Windows path), or "".
+
+    `LAB_WORKSPACE` is optional so old installs keep working; it is a path on
+    the workstation, never the local MCP process cwd.
+    """
+    value = os.environ.get("LAB_WORKSPACE", "").strip()
+    trimmed = value.rstrip("\\/")
+    # Keep a bare drive root such as `D:\` intact; strip only longer paths.
+    return trimmed if len(trimmed) >= 2 else value
+
+
+def build_instructions() -> str:
+    """Server-level guidance sent once in the MCP initialize result."""
+    ws = workspace()
+    if ws:
+        return (
+            "工作站 MCP 使用说明：\n"
+            "- 提交前先用 lab_workstation 看队列/执行器，用 lab_plan 判断本机还是远端。\n"
+            f"- 你的个人工作区是 {ws}（工作站上的 Windows 路径）。\n"
+            f"- lab_job submit 省略 cwd 时默认使用该工作区；新项目请用 {ws}\\<project> 作为 cwd。\n"
+            "- project_id 省略时按 cwd 推断：工作区下第一段目录名；cwd 就是工作区根时不生成。\n"
+            "- 共享数据放管理员指定的 Public 目录；不要写入其他成员目录。\n"
+            "- argv、cwd、env 都会进入审计；不要放私钥、密码或 token。"
+        )
+    return (
+        "工作站 MCP 使用说明：\n"
+        "- 未配置 LAB_WORKSPACE；lab_job submit 必须显式提供 cwd，"
+        "且是工作站上的 Windows 绝对路径。\n"
+        "- 提交前先用 lab_workstation 看状态，用 lab_plan 判断本机还是远端。\n"
+        "- argv、cwd、env 都会进入审计；不要放私钥、密码或 token。"
+    )
 
 
 def debug_frame(direction: str, payload: Any) -> None:
@@ -199,6 +235,74 @@ def decide_placement(args: Dict[str, Any], local: Dict[str, Any], remote: Dict[s
     return {"placement": "local", "reasons": reasons or ["local resources available"]}
 
 
+def infer_project_id(cwd: str, ws: str) -> str:
+    """Infer a project id from a Windows job cwd.
+
+    Prefer the first directory under the personal workspace; fall back to the
+    cwd basename when the job points outside it.  A cwd equal to the workspace
+    root has no project id.
+    """
+    if not cwd:
+        return ""
+    cwd_norm = ntpath.normpath(cwd)
+    if ws:
+        ws_norm = ntpath.normpath(ws)
+        if ntpath.normcase(cwd_norm) == ntpath.normcase(ws_norm):
+            return ""
+        prefix = ntpath.normcase(ws_norm) + "\\"
+        if ntpath.normcase(cwd_norm).startswith(prefix):
+            rel = cwd_norm[len(ws_norm) + 1:]
+            return rel.split("\\", 1)[0] if rel else ""
+    return ntpath.basename(cwd_norm)
+
+
+JOB_SCHEMA = {
+    "type": "object",
+    "description": (
+        "submit 时的 labd job 参数。cwd 是工作站上的 Windows 绝对路径；"
+        "省略时用 LAB_WORKSPACE。新项目使用 <LAB_WORKSPACE>\\<project>，"
+        "project_id 省略时按 cwd 推断。"
+    ),
+    "properties": {
+        "kind": {
+            "type": "string",
+            "enum": ["python", "matlab", "shell"],
+            "description": "成员用 python；matlab/shell 仅管理员可用。",
+        },
+        "argv": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "命令与参数；argv[0] 必须是允许的解释器。",
+        },
+        "cwd": {
+            "type": "string",
+            "description": "工作站 Windows 绝对路径；省略时用 LAB_WORKSPACE。",
+        },
+        "project_id": {
+            "type": "string",
+            "description": "项目名；省略时按 cwd 推断，工作区下第一段目录名。",
+        },
+        "class": {"type": "string", "enum": ["interactive", "cpu", "gpu", "batch", "io"]},
+        "timeout_sec": {"type": "integer", "minimum": 1, "maximum": 259200},
+        "est_sec": {"type": "integer", "minimum": 0},
+        "resources": {
+            "type": "object",
+            "properties": {
+                "cpu_slots": {"type": "integer", "minimum": 1, "maximum": 64},
+                "mem_mb": {"type": "integer", "minimum": 1},
+                "gpu": {"type": "integer", "minimum": 0, "maximum": 1},
+            },
+        },
+        "env": {"type": "object", "additionalProperties": {"type": "string"}},
+        "priority": {"type": "integer", "minimum": 0, "maximum": 100},
+        "idempotency_key": {"type": "string"},
+    },
+    "required": ["kind", "argv"],
+}
+
+
 TOOLS = [
     {
         "name": "lab_workstation",
@@ -207,11 +311,11 @@ TOOLS = [
     },
     {
         "name": "lab_plan",
-        "description": "评估任务应在本机还是工作站执行，返回 placement 与理由。",
+        "description": "评估任务应在本机还是工作站执行，返回 placement、理由与个人工作区。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "kind": {"type": "string", "enum": ["matlab", "python", "container"]},
+                "kind": {"type": "string", "enum": ["python", "matlab"]},
                 "class": {"type": "string", "enum": ["interactive", "cpu", "gpu", "batch", "io"]},
                 "est_sec": {"type": "integer"},
                 "est_mem_gb": {"type": "number"},
@@ -223,12 +327,16 @@ TOOLS = [
     },
     {
         "name": "lab_job",
-        "description": "提交/查询/取消 labd 作业。",
+        "description": (
+            "提交/查询/取消 labd 作业。submit 时 job.cwd 是工作站上的 Windows 绝对路径；"
+            "省略时用 LAB_WORKSPACE。新项目用 <LAB_WORKSPACE>\\<project>，"
+            "project_id 省略时按 cwd 推断。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["submit", "list", "get", "logs", "cancel"]},
-                "job": {"type": "object", "description": "submit 时的 labd job 参数"},
+                "job": JOB_SCHEMA,
                 "job_id": {"type": "string"},
                 "state": {"type": "string"},
                 "limit": {"type": "integer"},
@@ -266,12 +374,49 @@ def call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             })
             local = local_probe()
             decision = decide_placement(args, local, remote)
-            return tool_result({"decision": decision, "local": local, "remote": remote})
+            ws = workspace()
+            return tool_result({
+                "decision": decision,
+                "workspace": ws or None,
+                "suggested_cwd": ws or None,
+                "local": local,
+                "remote": remote,
+            })
         if name == "lab_job":
             action = args.get("action")
             if action == "submit":
-                job = args.get("job") or {}
-                return tool_result(remote_call("submit", job, timeout=120))
+                raw_job = args.get("job")
+                if raw_job is None:
+                    raw_job = {}
+                if not isinstance(raw_job, dict):
+                    raise LabError("job 必须是对象")
+                job = dict(raw_job)
+
+                cwd_value = job.get("cwd")
+                if cwd_value is not None and not isinstance(cwd_value, str):
+                    raise LabError("job.cwd 必须是字符串")
+                cwd = (cwd_value or "").strip()
+                ws = workspace()
+                if not cwd:
+                    if not ws:
+                        raise LabError("job.cwd 缺失，且未配置 LAB_WORKSPACE")
+                    job["cwd"] = ws
+                    cwd = ws
+
+                project_id = job.get("project_id")
+                if project_id is not None and not isinstance(project_id, str):
+                    raise LabError("job.project_id 必须是字符串")
+                if project_id is None:
+                    inferred = infer_project_id(cwd, ws)
+                    if inferred:
+                        job["project_id"] = inferred
+
+                result = remote_call("submit", job, timeout=120)
+                if isinstance(result, dict):
+                    result.setdefault("cwd", cwd)
+                    if job.get("project_id") is not None:
+                        result.setdefault("project_id", job["project_id"])
+                return tool_result(result)
             if action == "list":
                 return tool_result(remote_call("job.list", {
                     "state": args.get("state"),
@@ -305,6 +450,7 @@ def handle(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
                 "serverInfo": SERVER_INFO,
+                "instructions": build_instructions(),
             }
         elif method == "ping":
             result = {}

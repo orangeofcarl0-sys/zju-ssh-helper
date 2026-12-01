@@ -160,10 +160,13 @@ MCP 配置只允许：
     "LAB_PORT": "2222",
     "LAB_USER": "<LAB_USER>",
     "LAB_KEY": "C:\\Users\\<user>\\.ssh\\lab_ed25519",
-    "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client"
+    "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client",
+    "LAB_WORKSPACE": "<DATA_ROOT_WIN>\\<LAB_USER>"
   }
 }
 ```
+
+`LAB_WORKSPACE` 只是远端工作区路径，不是身份凭据。
 
 **禁止**：`LAB_TOKEN`、私钥内容、管理员密码、enrollment code 长期写入配置。
 `LAB_SSH_AGENT` **未实现**，不要写进配置期待它生效。

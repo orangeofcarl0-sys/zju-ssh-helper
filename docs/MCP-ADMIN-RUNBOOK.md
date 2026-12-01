@@ -11,7 +11,7 @@
 > `zju-ssh-group` 的 `private.md`（clone 到 `group/`，主仓库 gitignore）。
 > 本文件一律使用 `<LAB_HOST>`、`<LAB_USER>`、`<DATA_ROOT>` 等占位符。
 >
-> **最后核对**：2026-12-01（`labd 0.1.0` / `lab-mcp 0.2.0`）。命令若与现场输出不符，
+> **最后核对**：2026-12-02（`labd 0.1.0` / `lab-mcp 0.3.0`）。命令若与现场输出不符，
 > 以现场为准并回改本文件。
 
 ---
@@ -186,6 +186,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 | 主机指纹 | ed25519 指纹前 8 位 | 走第二渠道核对，不要只写在同一条消息里 |
 | 文档入口 | 包内 `docs/` 或公开 `docs/` | 让对方先看 Quickstart |
 | 校验值 | 包的 SHA256 | group zip 的哈希随包一起发 |
+| 工作区 | `workspace_root` 派生或 `-Workspace` 显式给 | 如 `<DATA_ROOT_WIN>\<LAB_USER>`；group zip 不能内置每人路径 |
 
 发放话术见 §8；打包命令见 §4.1；两条路线的逐步说明见
 [`RELEASES.md`](RELEASES.md)。
@@ -335,7 +336,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 3) 拿工具和配置，二选一：
    A. 我发你 group-<ver>.zip：解压后 cd lab-mcp，运行
       .\install.ps1 -User <你的Linux用户名>；
-   B. 从 GitHub Releases 下载完整包/lab-mcp-0.2.0.zip，把我单独发的
+   B. 从 GitHub Releases 下载完整包/lab-mcp-0.3.0.zip，把我单独发的
       config.local.json 放到与 lab-mcp/ 平级的 group/，再 cd lab-mcp 安装。
    把生成的 mcp-config.json 合并进客户端，重启。
 4) 先跑手册 §5 的两条 SSH 验证，再让 agent 调 lab_workstation。

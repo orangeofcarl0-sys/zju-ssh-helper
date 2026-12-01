@@ -83,7 +83,7 @@ bash install.sh --user <你的Linux用户名>       # macOS / Linux
 
 1. 打开
    [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)，
-   下载 `zju-ssh-helper-vYYYY.MM.DD.zip`（工具 + 文档）或 `lab-mcp-0.2.0.zip`
+   下载 `zju-ssh-helper-vYYYY.MM.DD.zip`（工具 + 文档）或 `lab-mcp-0.3.0.zip`
    （只要 MCP）。
 2. 解压到独立目录，把 `config.local.json` 放到与 `lab-mcp/` **平级**的 `group/`：
 
@@ -106,8 +106,9 @@ bash install.sh --user <你的Linux用户名>       # macOS / Linux
    ```
 
 安装器会校验配置与 `lab_mcp.py` 的 SHA256、复制到本机可写目录、生成
-`mcp-config.json`。把它合并进 MCP 客户端配置后**重启客户端**；`-Test` / `--test`
-可顺手跑一次 `hello`（需要先按手册预置 `known_hosts`）。
+`mcp-config.json`。配置里带 `workspace_root` 时还会生成个人工作区
+`LAB_WORKSPACE`，`lab_job` 省略 `cwd` 时默认用它。把配置合并进 MCP 客户端后
+**重启客户端**；`-Test` / `--test` 可顺手跑一次 `hello`（需要先按手册预置 `known_hosts`）。
 
 > 两种包的区别：group zip 内置配置、只走私聊；公开包不含配置，需要管理员另发
 > `config.local.json`。只有开发/贡献者才需要 `git clone`。
@@ -251,4 +252,4 @@ bash lab/deploy/install-wsl.sh --dry-run --admin-user <你>   # 安装前先看�
 
 ---
 
-*当前客户端版本 v1.5.1 · 工作站 labd 0.1.0 · lab-mcp 0.2.0*
+*当前客户端版本 v1.5.1 · 工作站 labd 0.1.0 · lab-mcp 0.3.0*

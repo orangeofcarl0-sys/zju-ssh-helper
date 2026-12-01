@@ -13,6 +13,7 @@
 |---|---|
 | `<LAB_HOST>` | 工作站地址 |
 | `<LAB_USER>` | 成员的 Linux 用户名 |
+| `<LAB_WORKSPACE>` | 成员个人工作区（工作站 Windows 路径，如 `<DATA_ROOT_WIN>\<LAB_USER>`） |
 | `<ADMIN_USER>` | 管理员的 Linux/Windows 账户 |
 | `<HOST_FINGERPRINT>` | SSH 主机 ed25519 指纹 |
 | `<DATA_ROOT>` / `<DATA_ROOT_WIN>` | 共享数据根（WSL / Windows 视角） |

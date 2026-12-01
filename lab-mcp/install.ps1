@@ -5,6 +5,7 @@
 #
 # Usage:
 #   .\install.ps1 -User <linux-user>
+#   .\install.ps1 -User <linux-user> -Workspace "<DATA_ROOT_WIN>\<user>"
 #   .\install.ps1 -User <linux-user> -Config <path> -Key <path> -Test
 #   .\install.ps1 -User <linux-user> -Dest <dir> -DryRun
 param(
@@ -12,6 +13,7 @@ param(
     [string]$Key = "",
     [string]$Config = "",
     [string]$Dest = "",
+    [string]$Workspace = "",
     [switch]$Test,
     [switch]$DryRun
 )
@@ -30,8 +32,8 @@ if ($Key -like '~*') { $Key = Join-Path $env:USERPROFILE $Key.Substring(1).TrimS
 function Stop-Install([string]$Message) { throw $Message }
 
 $User = $User.Trim()
-if (-not $User -or $User -match '[\s@]') {
-    Stop-Install '-User must be your Linux username (no spaces or @).'
+if (-not $User -or $User -match '[\s@]' -or $User -notmatch '^[A-Za-z0-9._-]+$') {
+    Stop-Install '-User must be your Linux username (letters, digits, dot, underscore or hyphen).'
 }
 
 if (-not (Test-Path -LiteralPath $Config)) {
@@ -51,6 +53,28 @@ $labPort = [string]$conn.lab_port
 $remoteClient = [string]$conn.remote_client
 if ($labHost -match '^<.*>$') {
     Stop-Install ("config still has a placeholder lab_host: {0}" -f $labHost)
+}
+
+# Workspace is optional. -Workspace wins; otherwise derive from the optional
+# workspace_root in config. It is a workstation Windows path, not a local path.
+if (-not $Workspace -and $conn.workspace_root) {
+    $root = [string]$conn.workspace_root
+    if ($root -match '^<.*>$') {
+        Stop-Install ("config still has a placeholder workspace_root: {0}" -f $root)
+    }
+    $Workspace = $root.TrimEnd('\', '/') + '\' + $User
+}
+if ($Workspace) {
+    $Workspace = $Workspace.Trim()
+    if ($Workspace -match '^<.*>$') {
+        Stop-Install ("workspace is still a placeholder: {0}" -f $Workspace)
+    }
+    if ($Workspace -notmatch '^[A-Za-z]:[\\/]' -and $Workspace -notmatch '^\\\\') {
+        Stop-Install ("workspace must be a Windows absolute path: {0}" -f $Workspace)
+    }
+    if ($Workspace -notmatch '^[A-Za-z]:[\\/]$') {
+        $Workspace = $Workspace.TrimEnd('\', '/')
+    }
 }
 
 $tool = Join-Path $Here 'lab_mcp.py'
@@ -76,18 +100,21 @@ $target = Join-Path $Dest 'lab_mcp.py'
 $configOut = Join-Path $Dest 'mcp-config.json'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 
+$mcpEnv = [ordered]@{
+    LAB_HOST          = $labHost
+    LAB_PORT          = $labPort
+    LAB_USER          = $User
+    LAB_KEY           = $Key
+    LAB_REMOTE_CLIENT = $remoteClient
+}
+if ($Workspace) { $mcpEnv['LAB_WORKSPACE'] = $Workspace }
+
 $mcp = [ordered]@{
     mcpServers = [ordered]@{
         lab = [ordered]@{
             command = $pyCmd
             args    = @($pyArgs + @($target))
-            env     = [ordered]@{
-                LAB_HOST          = $labHost
-                LAB_PORT          = $labPort
-                LAB_USER          = $User
-                LAB_KEY           = $Key
-                LAB_REMOTE_CLIENT = $remoteClient
-            }
+            env     = $mcpEnv
         }
     }
 }
@@ -100,6 +127,7 @@ if ($DryRun) {
     Write-Host ("[dry] dest   : {0}" -f $target)
     Write-Host ("[dry] mcp    : {0}" -f $configOut)
     Write-Host ("[dry] python : {0} {1}" -f $pyCmd, ($pyArgs -join ' '))
+    if ($Workspace) { Write-Host ("[dry] workspace: {0}" -f $Workspace) }
     Write-Host ''
     Write-Host $json
     return

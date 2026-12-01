@@ -30,22 +30,24 @@ Claude 等 MCP 客户端。
 | `LAB_KEY` | **是** | — | 私钥**路径**（不是私钥内容） |
 | `LAB_PORT` | 否 | `2222` | SSH 端口 |
 | `LAB_REMOTE_CLIENT` | 否 | `/opt/lab/bin/labd-client` | 远端 RPC 客户端 |
+| `LAB_WORKSPACE` | 否 | 空 | 工作站上的 Windows 工作区路径；设置后 `lab_job` 省略 `cwd` 时默认用它 |
 | `LAB_SSH` | 否 | 自动 | 自定义 ssh 可执行文件；Windows 优先用系统 OpenSSH |
 | `LAB_MCP_DEBUG` | 否 | 空 | 设为文件路径时记录 JSON-RPC 帧（排错用，含路径） |
 
 缺少必填项时，`lab_mcp.py` 直接退出（exit 3）并提示运行安装器。
+`LAB_WORKSPACE` 可选；不设置时行为与旧版一致，`job.cwd` 必须显式提供。
 `--version` 不需要环境变量：
 
 ```bash
 python3 lab_mcp.py --version
-# {"name": "lab-mcp", "version": "0.2.0"}
+# {"name": "lab-mcp", "version": "0.3.0"}
 ```
 
 ---
 
 ## 安装器
 
-从 GitHub Releases 下载 `lab-mcp-0.2.0.zip`（或完整包），解压后进入 `lab-mcp/`。
+从 GitHub Releases 下载 `lab-mcp-0.3.0.zip`（或完整包），解压后进入 `lab-mcp/`。
 组员还需要 `group/config.local.json`（管理员私下发；`group-<ver>.zip` 已内置）。
 
 安装器默认读 `lab-mcp/` **上一级**的 `group/`，所以解压后的布局必须是：
@@ -67,11 +69,17 @@ python3 lab_mcp.py --version
 4. 生成 `mcp-config.json`（可直接合并进 MCP 客户端）；
 5. 可选 `-Test` / `--test` 直接跑一次 `hello`（要求已预置 `known_hosts`）。
 
+工作区是可选的：安装器读取配置里的 `workspace_root`，按 `-User` 派生
+`<workspace_root>\<用户名>`；也可以用 `-Workspace` / `--workspace` 显式覆盖。
+只有非空时才写进 `mcp-config.json` 的 `LAB_WORKSPACE`。
+
 ### Windows
 
 ```powershell
 cd <解压目录>\lab-mcp
 .\install.ps1 -User <LAB_USER>
+# 工作区不在 workspace_root\<User> 时显式指定：
+.\install.ps1 -User <LAB_USER> -Workspace "<DATA_ROOT_WIN>\<LAB_USER>"
 ```
 
 默认装到 `%LOCALAPPDATA%\lab-mcp\lab_mcp.py`，配置写到同目录 `mcp-config.json`。
@@ -88,6 +96,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -User <LAB_USE
 ```bash
 cd <解压目录>/lab-mcp
 bash install.sh --user <LAB_USER>
+# 工作区不在 workspace_root/<User> 时显式指定：
+bash install.sh --user <LAB_USER> --workspace '<DATA_ROOT_WIN>\<LAB_USER>'
 ```
 
 默认装到 `${XDG_DATA_HOME:-$HOME/.local/share}/lab-mcp/`。
@@ -99,7 +109,7 @@ bash install.sh --user <LAB_USER>
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.2.0"}
+# {"name": "lab-mcp", "version": "0.3.0"}
 ```
 
 `-DryRun` / `--dry-run` 只打印将写入的配置，不落盘。
@@ -109,9 +119,10 @@ py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
 公开使用时不需要 `group/`：自己写一个 JSON：
 
 ```json
-{ "lab_host": "<LAB_HOST>", "lab_port": 2222, "remote_client": "/opt/lab/bin/labd-client" }
+{ "lab_host": "<LAB_HOST>", "lab_port": 2222, "remote_client": "/opt/lab/bin/labd-client", "workspace_root": "" }
 ```
 
+`workspace_root` 可选；留空表示不设默认工作区，作业仍需显式 `cwd`。
 然后 `-Config <你的.json>` / `--config <你的.json>`。
 
 ---
@@ -131,7 +142,8 @@ py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
         "LAB_PORT": "2222",
         "LAB_USER": "<LAB_USER>",
         "LAB_KEY": "C:\\Users\\<你>\\.ssh\\lab_ed25519",
-        "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client"
+        "LAB_REMOTE_CLIENT": "/opt/lab/bin/labd-client",
+        "LAB_WORKSPACE": "<DATA_ROOT_WIN>\\<LAB_USER>"
       }
     }
   }
@@ -146,6 +158,7 @@ py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
 ```powershell
 $env:LAB_HOST='<LAB_HOST>'; $env:LAB_USER='<LAB_USER>'
 $env:LAB_KEY="$env:USERPROFILE\.ssh\lab_ed25519"
+$env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | py -3 .\lab_mcp.py
 ```
 
@@ -181,4 +194,5 @@ cd lab-mcp
 python -m unittest discover -s tests -v
 ```
 
-测试覆盖 `initialize`、`tools/list`（4 个工具）、`--version`、缺 env 行为。
+测试覆盖 `initialize`（含 `instructions`/工作区）、`tools/list`（4 个工具与 `job` schema）、
+`--version`、缺 env、`lab_job submit` 的默认 `cwd`/`project_id` 注入和显式值优先级。

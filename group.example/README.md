@@ -27,7 +27,8 @@ Copy-Item lab-mcp\config.example.json group\config.local.json
 Copy-Item group.example\privacy.example.json group\privacy.local.json
 ```
 
-然后填真实值。验证：
+然后填真实值。可选加 `"workspace_root": "<DATA_ROOT_WIN>"`；安装器会按
+`-User` 派生每人的 `LAB_WORKSPACE`。验证：
 
 ```powershell
 git check-ignore group/config.local.json group/privacy.local.json
@@ -115,7 +116,9 @@ bash install.sh --user <LAB_USER>
 ```
 
 安装器读取 `../group/config.local.json`，校验 `lab_mcp.py`，把工具复制到本机可写目录，
-并生成 `mcp-config.json`。`-Test` / `--test` 可顺手跑一次 `hello`。
+并生成 `mcp-config.json`。配置里有 `workspace_root` 时会派生 `LAB_WORKSPACE`
+（个人工作区）；也可以用 `-Workspace` / `--workspace` 显式覆盖。`-Test` / `--test`
+可顺手跑一次 `hello`。
 
 更新：路线 A 下载新 Release 并保留 `group/config.local.json`；路线 B 换新
 `group-<ver>.zip`。两种情况都重跑安装器；旧文件会备份成 `.bak-<时间戳>`。
