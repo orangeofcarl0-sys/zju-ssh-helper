@@ -12,6 +12,26 @@ $root = Split-Path -Parent $PSScriptRoot
 $src = Join-Path $root 'lab-mcp'
 if (-not $OutDir) { $OutDir = Join-Path $root 'dist' }
 
+# Compress-Archive (PS 5.1) writes `dir\file` entries; macOS/Linux unzip then
+# creates one file literally named `dir\file`. Write `/` separators instead.
+function New-CleanZip {
+    param([string]$SourceDir, [string]$ZipPath)
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
+    $base = (Resolve-Path -LiteralPath $SourceDir).Path.TrimEnd('\', '/')
+    $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        Get-ChildItem -LiteralPath $base -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($base.Length + 1).Replace('\', '/')
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $_.FullName, $rel,
+                [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    }
+    finally { $zip.Dispose() }
+}
+
 $tool = Join-Path $src 'lab_mcp.py'
 if (-not (Test-Path -LiteralPath $tool)) { throw "missing $tool" }
 
@@ -58,8 +78,7 @@ Get-ChildItem -LiteralPath $lmStage -Recurse -Directory -Filter '__pycache__' -E
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
 $zip = Join-Path $OutDir ("lab-mcp-{0}.zip" -f $version)
-if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+New-CleanZip -SourceDir $stage -ZipPath $zip
 Remove-Item -LiteralPath $stage -Recurse -Force
 
 $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()

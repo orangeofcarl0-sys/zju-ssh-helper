@@ -8,6 +8,26 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
+# Compress-Archive (PS 5.1) writes `dir\file` entries; macOS/Linux unzip then
+# creates one file literally named `dir\file`. Write `/` separators instead.
+function New-CleanZip {
+    param([string]$SourceDir, [string]$ZipPath)
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
+    $base = (Resolve-Path -LiteralPath $SourceDir).Path.TrimEnd('\', '/')
+    $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        Get-ChildItem -LiteralPath $base -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($base.Length + 1).Replace('\', '/')
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $_.FullName, $rel,
+                [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    }
+    finally { $zip.Dispose() }
+}
+
 if (-not $Version) {
     $commonText = [System.IO.File]::ReadAllText((Join-Path $repo 'zju-common.psm1'))
     if ($commonText -match '\$script:ToolVersion\s*=\s*''([^'']+)''') { $Version = $Matches[1] }
@@ -49,8 +69,8 @@ $shText = [System.IO.File]::ReadAllText($shTarget).Replace("`r`n", "`n")
 
 $zipWin = Join-Path $OutDir "zju-ssh-$tag-windows.zip"
 $zipMac = Join-Path $OutDir "zju-ssh-$tag-macos.zip"
-Compress-Archive -Path (Join-Path $stageWin '*') -DestinationPath $zipWin -Force
-Compress-Archive -Path (Join-Path $stageMac '*') -DestinationPath $zipMac -Force
+New-CleanZip -SourceDir $stageWin -ZipPath $zipWin
+New-CleanZip -SourceDir $stageMac -ZipPath $zipMac
 Remove-Item $stageWin -Recurse -Force
 Remove-Item $stageMac -Recurse -Force
 

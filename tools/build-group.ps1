@@ -12,6 +12,26 @@ $src = Join-Path $root 'lab-mcp'
 $groupConfig = Join-Path $root 'group\config.local.json'
 if (-not $OutDir) { $OutDir = Join-Path $root 'dist' }
 
+# Compress-Archive (PS 5.1) writes `dir\file` entries; macOS/Linux unzip then
+# creates one file literally named `dir\file`. Write `/` separators instead.
+function New-CleanZip {
+    param([string]$SourceDir, [string]$ZipPath)
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
+    $base = (Resolve-Path -LiteralPath $SourceDir).Path.TrimEnd('\', '/')
+    $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        Get-ChildItem -LiteralPath $base -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($base.Length + 1).Replace('\', '/')
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $_.FullName, $rel,
+                [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    }
+    finally { $zip.Dispose() }
+}
+
 if (-not (Test-Path -LiteralPath $groupConfig)) {
     throw "missing $groupConfig. Create group/ from group.example/ first."
 }
@@ -54,6 +74,7 @@ Copy-Item -LiteralPath $groupConfig -Destination (Join-Path $grpStage 'config.lo
 
 $docs = @(
     'MCP-QUICKSTART.md',
+    'RELEASES.md',
     'MCP-ONBOARDING-MANUAL.md',
     'MCP-MEMBER-GUIDE.md',
     'ONBOARDING-PROMPT.md',
@@ -82,6 +103,9 @@ lab-mcp $version — 组内包（私有，勿外传）
 
 本包已包含 group/config.local.json（真实工作站连接参数），
 安装器会自动读取；不要把它提交到仓库或发到公开渠道。
+
+docs/ 是成员文档副本；其中指向仓库其他目录（如 ../client/）的链接，
+需要回到公开仓库查看。
 "@
 [System.IO.File]::WriteAllText((Join-Path $stage 'README.txt'), ($readme -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
 
@@ -89,8 +113,7 @@ Get-ChildItem -LiteralPath $stage -Recurse -Directory -Filter '__pycache__' -Err
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
 $zip = Join-Path $OutDir ("group-{0}.zip" -f $version)
-if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+New-CleanZip -SourceDir $stage -ZipPath $zip
 Remove-Item -LiteralPath $stage -Recurse -Force
 
 $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
