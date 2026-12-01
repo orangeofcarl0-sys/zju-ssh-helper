@@ -58,7 +58,7 @@
   必填，代码里不再有真实地址/账户/密钥路径。
 - 私有信息收进 `group/`（gitignore）：真实 host/port、精确 denylist、运维记录；
   仓库只提交 `group.example/` 模板。
-- 公开镜像 `zju-ssh` 已删除，不再提供历史 Release；本仓库当前 private。
+- 公开镜像 `zju-ssh` 已删除，不再提供历史 Release；本仓库当前 **public**（2026-12-01）。
 - 公开前审计：工作树文本 **0 blockers**、截图已移除、全部 Git 历史无私有值
   （2026-12-01）；真机运维记录在私有 `group/ops/`，不再入库。
 - CI 的 `public-privacy` 已改为阻断；公开前最后重跑

@@ -1,7 +1,7 @@
 # zju-ssh-helper
 
 > 课题组工作站的**一套工具**：SSH 客户端 + `lab-mcp` + 站侧编排层 + 接入文档。
-> **单仓库**（`client/` / `lab-mcp/` / `lab/` / `docs/`），当前 private；
+> **单仓库**（`client/` / `lab-mcp/` / `lab/` / `docs/`），当前 **public**；
 > 公开前内容审计已完成（文本/截图/历史），CI 隐私门已改为阻断；
 > 可见性变更前只需重跑审计与客户端门禁。
 > 真实主机、账户、路径只放在独立私有仓库 `orangeofcarl0-sys/zju-ssh-group`
@@ -146,7 +146,7 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
 
 ## 公开状态与隐私边界
 
-- 本仓库当前是 **private**；公开前审计已完成：
+- 本仓库当前是 **public**；公开前审计已完成：
   - 工作树文本：`tools/public-privacy.ps1` **0 blockers**；
   - 截图：旧 `docs/images/onboarding/` 已移除，文档不再包含真实账号/地址/路径；
   - Git 历史：全部提交无私有值、无 `docs/ops`、无泄露截图；作者邮箱为 GitHub noreply。
@@ -160,9 +160,8 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
   .\tools\public-privacy.ps1 -WarnOnly  # 只报告
   ```
 
-- 公开前审计已完成；CI 的 `public-privacy` 也已是阻断项。改可见性前只需：
-  1. 重跑 `public-privacy.ps1` 与 `client/release/release-gate.ps1`；
-  2. 在 GitHub 设置里改可见性。
+- 后续维护：改代码后重跑 `public-privacy.ps1` 与 `client/release/release-gate.ps1`；
+  发布走 GitHub Releases，见 [`docs/RELEASES.md`](docs/RELEASES.md)。
 - 旧的公开镜像 `orangeofcarl0-sys/zju-ssh` 已删除，不再提供历史 Release；
   后续版本只随 Releases/组内 zip。
 

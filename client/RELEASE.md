@@ -85,10 +85,10 @@ MCP 工具在仓库根 `lab-mcp/`，与客户端分开分发；见
 ## 公开仓库与回滚
 
 - `orangeofcarl0-sys/zju-ssh` 已删除，**不再推送**；不要手动 `git push` 到它。
-- 本仓库当前 private；公开前审计（文本 / 截图 / Git 历史）已完成，CI 的
-  `public-privacy` 也已改为阻断。改可见性前只需：
+- 本仓库当前 **public**；公开前审计（文本 / 截图 / Git 历史）已完成，CI 的
+  `public-privacy` 也已改为阻断。后续发布只需：
   1. 重跑 `release-gate.ps1` 与 `tools/public-privacy.ps1`；
-  2. 在 GitHub 设置里改可见性。
+  2. 构建资产并创建 GitHub Release（见 [`../docs/RELEASES.md`](../docs/RELEASES.md)）。
 - 只有 `group/` 是私有的（已 gitignore）。
 - 发布包有问题时：撤回 zip、在组内公告，修复后升 patch 版本重发；不要覆盖同名 zip
   而不改哈希。

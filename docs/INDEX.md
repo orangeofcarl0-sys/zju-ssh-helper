@@ -137,9 +137,9 @@ README.md                     项目地图（先看这个）
   与相对链接。
 - 截图会过期，而且截图里的账号/地址/路径**不会被文本审计发现**：新增截图必须先脱敏；
   旧 `images/onboarding/` 已移除，不要从历史提交里恢复。
-- Git 历史也是文本审计的盲区：改可见性前用 `git log -S`/路径审计确认历史里没有
+- Git 历史也是文本审计的盲区：发布前用 `git log -S`/路径审计确认历史里没有
   私有值、私有文档和泄露截图。
-- 公开前检查顺序：`public-privacy.ps1` → 截图/历史审计 → `release-gate.ps1` →
-  改可见性。CI 的 `public-privacy` 已改为阻断；当前文本/历史/截图均为 0。
+- 发布前检查顺序：`public-privacy.ps1` → 截图/历史审计 → `release-gate.ps1` →
+  `build-release.ps1` → GitHub Release。仓库已 public；当前文本/历史/截图均为 0。
 - 历史记录（`P1-STATUS.md`、`group/ops/`）可以保留旧版本号/日期，但要标明
   「快照」；不要把历史数字当成当前值。
