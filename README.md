@@ -49,10 +49,17 @@
 
 ## 组员最短路径
 
-1. **拿工具**：clone 本仓库（当前 private，未来 public），或收管理员发的 `group-<ver>.zip`；
-2. **拿配置**：把私有仓库 `zju-ssh-group` clone 到 `group/`，或收 zip 内置的
-   `group/config.local.json`；
-3. **安装**：
+正常使用**不需要 clone 仓库**，从 GitHub Releases 下载即可：
+
+1. **下载工具**：打开
+   [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)，
+   按需下载：
+   - **完整包** `zju-ssh-helper-vYYYY.MM.DD.zip`：工具 + 文档；
+   - **只要 MCP**：`lab-mcp-0.2.0.zip`；
+   - **只要客户端**：`zju-ssh-v1.5.1-windows.zip` / `zju-ssh-v1.5.1-macos.zip`。
+2. **拿配置**：向管理员私下要 `group/config.local.json`，放到解压目录的 `group/`；
+   或直接用管理员发的 `group-<ver>.zip`（内置 `lab-mcp/`、`group/config.local.json`、`docs/`）。
+3. **安装**（在 `lab-mcp/` 目录）：
 
    ```powershell
    cd lab-mcp
@@ -67,8 +74,13 @@
 安装器会校验 `lab_mcp.py`、复制到本机可写目录、生成 `mcp-config.json`。把它合并进
 MCP 客户端配置后重启；`-Test` / `--test` 可顺手跑一次 `hello`。
 
+> `lab-mcp-0.2.0.zip` 解压后没有 `group/`：在 `lab-mcp/` 同级新建 `group/`，
+> 放入 `config.local.json` 即可。完整包和 group zip 已经带好目录结构。
+> 只有开发/贡献者才需要 `git clone`。
+
 **配置集中**：工作站地址/端口只存在于 `group/config.local.json`；成员不手抄。
-`group/` 的入口见 [`group.example/README.md`](group.example/README.md)。
+`group/` 的入口见 [`group.example/README.md`](group.example/README.md)，资产说明见
+[`docs/RELEASES.md`](docs/RELEASES.md)。
 
 完整步骤、期望输出、故障排查：见 [`docs/MCP-ONBOARDING-MANUAL.md`](docs/MCP-ONBOARDING-MANUAL.md)。
 
@@ -152,7 +164,7 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
   1. 重跑 `public-privacy.ps1` 与 `client/release/release-gate.ps1`；
   2. 在 GitHub 设置里改可见性。
 - 旧的公开镜像 `orangeofcarl0-sys/zju-ssh` 已删除，不再提供历史 Release；
-  后续版本只随本仓库/组内 zip。
+  后续版本只随 Releases/组内 zip。
 
 ---
 
@@ -185,6 +197,7 @@ bash lab/deploy/install-wsl.sh --dry-run --admin-user <你>   # 安装前先看�
 .\tools\doc-lint.ps1
 .\tools\build-lab-mcp.ps1      # 公开工具 zip
 .\tools\build-group.ps1        # 私有组内 zip（需要 group/config.local.json）
+.\tools\build-release.ps1      # GitHub Release 资产（干净工作树上）
 ```
 
 ---

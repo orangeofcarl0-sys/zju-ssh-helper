@@ -173,7 +173,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 
 | 内容 | 怎么给 | 注意 |
 |---|---|---|
-| 工具 | 主仓库 `lab-mcp/`，或 `group-<ver>.zip` | 不要从全员可写共享目录运行 |
+| 工具 | 公开 Releases，或 `group-<ver>.zip` | 不要从全员可写共享目录运行 |
 | 连接配置 | `group/config.local.json`（或 zip 内置） | 私有；不进群文件、不进公开仓库 |
 | 身份信息 | `<LAB_USER>`、`<LAB_HOST>:2222`、主机指纹前 8 位 | 指纹走第二渠道核对 |
 | 文档 | [`MCP-QUICKSTART.md`](MCP-QUICKSTART.md) / [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) | 让对方先看 Quickstart |
@@ -322,7 +322,8 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 1) 本机生成专用 key（空口令）：
    ssh-keygen -t ed25519 -a 100 -f "$env:USERPROFILE\.ssh\lab_ed25519" -C "$env:USERNAME@$env:COMPUTERNAME"
 2) 把 lab_ed25519.pub 发我，并当面/语音核对 SHA256 前 8 位。私钥永远不发。
-3) 从我给的仓库/zip 运行 lab-mcp/install.ps1 -User <你的Linux用户名>，
+3) 从 GitHub Releases 下载完整包/`lab-mcp-0.2.0.zip`（或我给的 group zip），
+   运行 lab-mcp/install.ps1 -User <你的Linux用户名>，
    把生成的 mcp-config.json 合并进客户端，重启。
 4) 先跑手册 §5 的两条 SSH 验证，再让 agent 调 lab_workstation。
 

@@ -96,7 +96,7 @@ lab_mcp.py 路径   : <安装后的绝对路径，例如 C:/Users/<我>/AppData/
   Connection timed out          → 网络问题，回阶段 1。
 
 ════ 阶段 5：安装并确认 lab_mcp.py 版本 ════
-先在仓库/zip 根目录运行安装器（不要手抄 host/port）：
+先在解压后的根目录运行安装器（不要手抄 host/port）：
   cd lab-mcp
   .\install.ps1 -User <LAB_USER> -Config "<私有连接配置>"
 安装器会校验 SHA256、复制到 %LOCALAPPDATA%\lab-mcp\lab_mcp.py，并生成 mcp-config.json。
@@ -190,7 +190,7 @@ JSON 里反斜杠要写成 \\，TOML 里用正斜杠 / 或单引号字面量。�
 ```text
 帮我接上课题组工作站的 MCP。工作站 <LAB_HOST>:2222，远端客户端
 /opt/lab/bin/labd-client，主机指纹应为 <HOST_FINGERPRINT>。
-我的 Linux 用户名是 <LAB_USER>，仓库/group zip 在 <路径>，私有连接配置在
+我的 Linux 用户名是 <LAB_USER>，Releases 包/group zip 在 <路径>，私有连接配置在
 <config.local.json 路径>，我用 <客户端>。
 
 要求：

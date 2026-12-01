@@ -45,6 +45,9 @@ python3 lab_mcp.py --version
 
 ## 安装器
 
+从 GitHub Releases 下载 `lab-mcp-0.2.0.zip`（或完整包），解压后进入 `lab-mcp/`。
+组员还需要 `group/config.local.json`（管理员私下发；group zip 已内置）。
+
 `install.ps1`（Windows）和 `install.sh`（macOS/Linux）会：
 
 1. 读取连接配置（默认 `../group/config.local.json`，可用 `-Config` / `--config` 指定）；

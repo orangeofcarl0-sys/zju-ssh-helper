@@ -37,10 +37,11 @@
 | 顺序 | 文档 | 时间 | 说明 |
 |---|---|---|---|
 | 1 | [`MCP-QUICKSTART.md`](MCP-QUICKSTART.md) | 3 分钟 | 先判断要做什么 |
-| 2 | [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) | 30 分钟 | **照着做**，每步有期望输出 |
-| 3 | [`ONBOARDING-PROMPT.md`](ONBOARDING-PROMPT.md) | 1 分钟 | 懒人路线：把 prompt 粘给 agent |
-| 4 | [`../lab-mcp/README.md`](../lab-mcp/README.md) | 2 分钟 | MCP 工具本体与环境变量 |
-| 5 | [`../group.example/README.md`](../group.example/README.md) | 2 分钟 | 私有 `group/` 怎么拿 |
+| 2 | [`RELEASES.md`](RELEASES.md) | 1 分钟 | 从 Releases 下载哪个资产 |
+| 3 | [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) | 30 分钟 | **照着做**，每步有期望输出 |
+| 4 | [`ONBOARDING-PROMPT.md`](ONBOARDING-PROMPT.md) | 1 分钟 | 懒人路线：把 prompt 粘给 agent |
+| 5 | [`../lab-mcp/README.md`](../lab-mcp/README.md) | 2 分钟 | MCP 工具本体与环境变量 |
+| 6 | [`../group.example/README.md`](../group.example/README.md) | 2 分钟 | 私有 `group/` 配置怎么拿 |
 
 ### 我是组员，日常使用
 
@@ -61,6 +62,7 @@
 | 第二台工作站 / 重装 | [`../lab/deploy/README.md`](../lab/deploy/README.md) |
 | 身份与密钥的正式协定 | [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md) |
 | 打公开工具 zip / 私有组内 zip | [`../tools/build-lab-mcp.ps1`](../tools/build-lab-mcp.ps1) / [`../tools/build-group.ps1`](../tools/build-group.ps1) |
+| 打 GitHub Release 资产 | [`../tools/build-release.ps1`](../tools/build-release.ps1) + [`RELEASES.md`](RELEASES.md) |
 | public 前隐私审计 | [`../tools/public-privacy.ps1`](../tools/public-privacy.ps1) |
 | 当前阶段做到哪、还欠什么 | [`P1-STATUS.md`](P1-STATUS.md) |
 | 本机运维笔记 | 私有 `zju-ssh-group` 仓库的 `ops/`（clone 到 `../group/ops/`） |

@@ -13,7 +13,8 @@
 - [ ] 你的机器能访问 `<LAB_HOST>:2222`（校内/VPN）。
 - [ ] Windows 有 `ssh.exe`：`ssh -V`。
 - [ ] 有 Python 3.9+：`py -3 --version`。
-- [ ] 你拿到了工具（仓库 `lab-mcp/` 或 `group-<ver>.zip`）和 `config.local.json`。
+- [ ] 你从 GitHub Releases 下载了完整包 / `lab-mcp-0.2.0.zip`，或拿到 `group-<ver>.zip`。
+- [ ] 你有 `config.local.json`（Releases 包需另放到 `group/`；group zip 已内置）。
 
 ## 1. 四步
 

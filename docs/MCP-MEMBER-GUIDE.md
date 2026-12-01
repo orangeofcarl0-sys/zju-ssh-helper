@@ -678,7 +678,7 @@ ssh-keygen -R "[<LAB_HOST>]:2222"
 ## 附录 C：版本与更新
 
 - 当前 `lab_mcp.py` 版本：`0.2.0`（`lab_mcp.py --version` 可查）；
-- 更新：`git pull` 或换新 zip → 重跑 `lab-mcp/install.ps1` / `install.sh` → 重启客户端；
+- 更新：下载新 Release（或换新 zip）→ 重跑 `lab-mcp/install.ps1` / `install.sh` → 重启客户端；
 - 旧文件会备份成 `.bak-<时间戳>`；
 - 工具 schema 变更会升 minor 并在组内公告；不要回滚到来源不明的旧包。
 

@@ -84,12 +84,17 @@ Test-NetConnection <LAB_HOST> -Port 2222 -InformationLevel Quiet
 
 ### 1.5 拿到工具与连接配置
 
-二选一：
+正常使用**不需要 clone 仓库**：从 GitHub Releases 下载。
 
-- **仓库**：clone `zju-ssh-helper`，向管理员私下要 `config.local.json`，放进仓库根 `group/`；
-- **zip**：收管理员发的 `group-<ver>.zip`，解压后自带 `lab-mcp/` 与 `group/config.local.json`。
+1. 打开 [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)；
+2. 下载完整包 `zju-ssh-helper-vYYYY.MM.DD.zip`（含 `lab-mcp/` 和 `docs/`），
+   或只下载 `lab-mcp-0.2.0.zip`；
+3. 向管理员私下要 `group/config.local.json`，放到解压目录的 `group/`。
 
-安装（Windows）：
+如果你拿到的是管理员发的 `group-<ver>.zip`，解压后已经自带
+`lab-mcp/` 与 `group/config.local.json`，不需要再单独放配置。
+
+安装（Windows，在 `lab-mcp/` 目录）：
 
 ```powershell
 cd lab-mcp
@@ -245,7 +250,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 
 ## 6. 安装 lab-mcp
 
-标准方式是仓库/zip 里的安装器，不要手抄 host/port：
+标准方式是 Releases/group zip 里的安装器，不要手抄 host/port：
 
 ```powershell
 cd lab-mcp
@@ -271,7 +276,7 @@ bash install.sh --user <LAB_USER>
 - 从聊天窗口复制来历不明的 `lab_mcp.py`；
 - 把它放在网盘自动同步目录。
 
-`lab_mcp.py` 只用 Python 标准库，不需要 `pip install`。更新时 `git pull`（或换新 zip）
+`lab_mcp.py` 只用 Python 标准库，不需要 `pip install`。更新时下载新 Release（或换新 zip）
 → 重跑安装器 → **重启客户端**；旧文件会备份成 `.bak-<时间戳>`。
 
 ---

@@ -43,10 +43,11 @@ git check-ignore group/config.local.json group/privacy.local.json
 
 | 方式 | 组员做什么 | 管理员做什么 |
 |---|---|---|
-| 私有仓库 | clone 主仓库，再把 `zju-ssh-group` clone 到 `group/` | 给私有仓库读权限 |
-| zip | 收 `group-<ver>.zip`，解压即含 `lab-mcp/` 与 `group/config.local.json` | `tools/build-group.ps1` 打包并私下发送 |
+| Releases + config（推荐） | 从公开 Releases 下载完整包 / `lab-mcp-0.2.0.zip`；把管理员发的 `config.local.json` 放进 `group/` | 私下发 `config.local.json` |
+| group zip | 收 `group-<ver>.zip`，解压即含 `lab-mcp/` 与 `group/config.local.json` | `tools/build-group.ps1` 打包并私下发送 |
 
-**不要**把 `group-<ver>.zip` 发到群文件、公开渠道或共享盘——它含真实连接参数。
+整个 `zju-ssh-group` 私有仓库只给管理员；普通组员不需要 `private.md`、`privacy.local.json`
+或 `ops/`。**不要**把 `group-<ver>.zip` 发到群文件、公开渠道或共享盘——它含真实连接参数。
 
 ---
 

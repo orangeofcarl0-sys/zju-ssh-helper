@@ -40,10 +40,11 @@ macOS/Linux 提供 CLI。
 
 ---
 
-## 获取方式（单仓库 / 组内 zip）
+## 获取方式（GitHub Releases）
 
-本客户端随 `zju-ssh-helper` 单仓库分发。旧的公开镜像 `orangeofcarl0-sys/zju-ssh`
-已删除，不再提供历史 Release；后续版本只走仓库或管理员发的 zip。
+从 [`zju-ssh-helper` Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)
+下载对应平台的 zip；不需要 clone 仓库。旧的公开镜像 `orangeofcarl0-sys/zju-ssh`
+已删除，不再提供历史 Release。
 
 | 文件 | 平台 | 内容 |
 |---|---|---|

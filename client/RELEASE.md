@@ -62,7 +62,9 @@ powershell -NoProfile -File release\release-gate.ps1 -ReleaseTag v<新版本>
    发给组内；或让组员直接用仓库里的 client/。
 ```
 
-不再有 GitHub Release 工作流；`dist/` 已 gitignore，产物只用于分发。
+没有自动 Release 工作流；公开资产由仓库根的
+[`../tools/build-release.ps1`](../tools/build-release.ps1) 构建，再用 `gh release create` 上传。
+`dist/` 已 gitignore，产物只用于分发。
 
 ---
 
@@ -70,8 +72,9 @@ powershell -NoProfile -File release\release-gate.ps1 -ReleaseTag v<新版本>
 
 | 方式 | 适用 | 做法 |
 |---|---|---|
-| 仓库 | 长期成员 | clone `zju-ssh-helper`（当前 private，未来 public），直接用 `client/` |
-| zip | 临时/外部成员 | 管理员跑 `release/package.ps1`，把两个平台的 zip + `SHA256SUMS.txt` 私下发出 |
+| GitHub Releases | 所有成员（推荐） | 从 [`Releases`](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest) 下载 `zju-ssh-v1.5.1-*.zip` |
+| 源码 | 开发/贡献者 | clone `zju-ssh-helper`，直接用 `client/`（需要跑门禁时） |
+| 私发 zip | 离线/内网 | 管理员跑 `release/package.ps1`，把两个平台的 zip + `SHA256SUMS.txt` 私下发出 |
 
 组员按 [`README.md`](README.md)「快速开始」解压/运行，反馈附 `doctor` 一键诊断。
 MCP 工具在仓库根 `lab-mcp/`，与客户端分开分发；见
