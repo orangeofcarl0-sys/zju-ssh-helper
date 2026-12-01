@@ -30,13 +30,14 @@ if ($LASTEXITCODE -ne 0) { throw 'public-privacy.ps1 reported blockers; release 
 
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Force -Path $OutDir | Out-Null }
 
+Write-Host '[i] client packages'
+# package.ps1 clears OutDir, so run it before the other artifacts.
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'client\release\package.ps1') -OutDir $OutDir
+if ($LASTEXITCODE -ne 0) { throw 'client package.ps1 failed' }
+
 Write-Host '[i] lab-mcp package'
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\build-lab-mcp.ps1') -OutDir $OutDir
 if ($LASTEXITCODE -ne 0) { throw 'build-lab-mcp.ps1 failed' }
-
-Write-Host '[i] client packages'
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'client\release\package.ps1') -OutDir $OutDir
-if ($LASTEXITCODE -ne 0) { throw 'client package.ps1 failed' }
 
 Write-Host '[i] full public source snapshot'
 $fullZip = Join-Path $OutDir ("zju-ssh-helper-{0}.zip" -f $tag)
