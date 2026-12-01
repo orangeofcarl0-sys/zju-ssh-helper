@@ -48,7 +48,7 @@
 
 | 需求 | 去哪 |
 |---|---|
-| 四个工具怎么用 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §2 |
+| 工具集怎么用 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §2 |
 | 作业字段怎么写 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §2.3 |
 | 路径/解释器规则 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §3 |
 | 更新 / 换包 / 卸载 | [`RELEASES.md`](RELEASES.md) §6–§7 |
@@ -89,7 +89,7 @@
 | Release 资产、group zip、成员获取与更新 | [`RELEASES.md`](RELEASES.md) |
 | 组员逐步安装 | [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) |
 | 3 分钟速查 | [`MCP-QUICKSTART.md`](MCP-QUICKSTART.md) |
-| 四个工具、作业字段、路径、故障排查 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) |
+| 工具集、作业字段、路径、故障排查 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) |
 | 身份/密钥/破窗策略 | [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md) |
 | 管理员开户/发钥/回收/分发 | [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md) |
 | 站侧架构与运行不变量 | [`../lab/README.md`](../lab/README.md) |

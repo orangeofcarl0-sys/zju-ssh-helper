@@ -7,7 +7,7 @@
 > **配套**：逐步手册 [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
 > 字段/排错 [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.3.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.4.0`）。
 
 ---
 
@@ -111,7 +111,7 @@ lab_mcp.py 路径   : <安装后的绝对路径，例如 C:/Users/<我>/AppData/
 并生成 mcp-config.json；配置里有 workspace_root 时会派生 LAB_WORKSPACE。
 然后运行：
   py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-  - 必须输出 0.3.0 或更新。低于 0.3.0 没有工作区上下文，停下来告诉我换新版。
+  - 必须输出 0.4.0 或更新。低于 0.4.0 没有 lab_exec/lab_put/lab_get，停下来告诉我换新版。
   - 同时确认文件能被 py -3 执行：把阶段 6 的 tools/list 请求粘进 stdin，
     能返回 JSON 即算通过（lab_mcp.py 没有 --help，直接运行会等 stdin）。
 
@@ -123,7 +123,8 @@ lab_mcp.py 路径   : <安装后的绝对路径，例如 C:/Users/<我>/AppData/
 然后：
   '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' |
     py -3 "<lab_mcp.py 路径>" | ConvertFrom-Json | ForEach-Object { $_.result.tools.name }
-  期望四行：lab_workstation / lab_plan / lab_job / lab_usage
+  期望七行：lab_workstation / lab_plan / lab_job / lab_usage / lab_exec /
+  lab_put / lab_get（没有 lab_ssh 是正常的，它默认关闭）
 再发一次 initialize，确认 instructions 里出现 <LAB_WORKSPACE>：
   '{"jsonrpc":"2.0","id":3,"method":"initialize","params":{}}' |
     py -3 "<lab_mcp.py 路径>" | ConvertFrom-Json | ForEach-Object { $_.result.instructions }
@@ -132,11 +133,17 @@ lab_mcp.py 路径   : <安装后的绝对路径，例如 C:/Users/<我>/AppData/
     py -3 "<lab_mcp.py 路径>" |
     ConvertFrom-Json | ForEach-Object { ($_.result.content[0].text | ConvertFrom-Json).workers[0].id }
   期望：<WORKSTATION>-labrunner
+再同步跑一条 lab_exec（约 2–5 秒）：
+  '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"lab_exec","arguments":{"code":"print(12345)","timeout_sec":60}}}' |
+    py -3 "<lab_mcp.py 路径>" | ConvertFrom-Json | ForEach-Object { $_.result.content[0].text }
+  期望 JSON 里 state=done、exit_code=0、output 含 12345。
 注意：如果你（agent）是在 Git Bash 里跑这两条，MSYS 会篡改 LAB_REMOTE_CLIENT 的值，
 必须改用 PowerShell，或加 MSYS2_ENV_CONV_EXCL='*'。这条命令请在 PowerShell 里执行。
 
 ════ 阶段 7：写客户端配置（按我的客户端选一个）════
-通用六个环境变量（没有 LAB_WORKSPACE 时就是五个）：
+通用环境变量（通常是这六个；没有 LAB_WORKSPACE 时是五个）：
+可选：LAB_ALLOW_SSH=1 才启用 lab_ssh；LAB_PYTHON 覆盖 lab_exec 解释器；
+LAB_XFER_MB 调整 lab_put/lab_get 上限（默认 8）。
   LAB_HOST=<LAB_HOST>
   LAB_PORT=2222
   LAB_USER=<LAB_USER>
@@ -171,8 +178,9 @@ JSON 里反斜杠要写成 \\，TOML 里用正斜杠 / 或单引号字面量。�
 | 裸 SSH | LAB_OK | uid=... |
 | labd hello | ok:true | uid=... |
 | 工作区 | LAB_WORKSPACE=<路径> | mcp-config.json + initialize.instructions |
-| MCP tools/list | 4 个工具 | 工具名 |
+| MCP tools/list | 7 个工具 | 工具名 |
 | lab_workstation | <WORKSTATION>-labrunner | 实际返回 |
+| lab_exec | state=done / exit_code=0 | 实际输出 |
 | 客户端配置 | 已写入/待手动 | 文件路径 |
 
 最后给出：
@@ -214,8 +222,9 @@ group/config.local.json <已内置 / 由管理员单独发到该目录>。我用
 3. ssh-keyscan 核对主机指纹，不一致立即停止；一致再用 accept-new 写 known_hosts
 4. 两次验证：echo LAB_OK; id  和  labd-client --call hello '{}'，都要带 -o BatchMode=yes
 5. 先跑 lab-mcp/install.ps1（读 config.local.json），确认 LAB_WORKSPACE 已生成，
-   再确认 lab_mcp.py 版本 >= 0.3.0
-6. 本地自测 tools/list 出四个工具、lab_workstation 出 <WORKSTATION>-labrunner
+   再确认 lab_mcp.py 版本 >= 0.4.0
+6. 本地自测 tools/list 出七个工具、lab_workstation 出 <WORKSTATION>-labrunner，
+   再跑一次 lab_exec 的 print(12345)
 7. 最后写客户端配置，并给我一张验收表：哪步通过、证据是什么、哪步没做
 
 红线：不许打印私钥内容；不许覆盖已有密钥；不许 sudo；失败就停，不要猜。

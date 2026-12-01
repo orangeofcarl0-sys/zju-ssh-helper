@@ -116,6 +116,9 @@ class RPC:
             "states": states,
             "workers": workers,
             "capacity": self.config.capacity,
+            # Public configuration, not a secret: lab-mcp's `lab_exec` needs it
+            # to build `python -c ...` without keeping a second copy that drifts.
+            "python_base": self.config.python.get("base", ""),
             "disk": disk,
             "queue": states.get("queued", 0),
             "running": states.get("running", 0) + states.get("admitted", 0),

@@ -11,7 +11,7 @@
 > `zju-ssh-group` 的 `private.md`（clone 到 `group/`，主仓库 gitignore）。
 > 本文件一律使用 `<LAB_HOST>`、`<LAB_USER>`、`<DATA_ROOT>` 等占位符。
 >
-> **最后核对**：2026-12-02（`labd 0.1.0` / `lab-mcp 0.3.0`）。命令若与现场输出不符，
+> **最后核对**：2026-12-02（`labd 0.1.0` / `lab-mcp 0.4.0`）。命令若与现场输出不符，
 > 以现场为准并回改本文件。
 
 ---
@@ -30,13 +30,18 @@
 
 | 角色 | 账户 | 能做什么 | 不能做什么 |
 |---|---|---|---|
-| 成员 | `<LAB_USER>`（Linux） | SSH 登录、提交/查看自己的作业、读共享数据 | sudo、看别人作业、提交任意 shell |
+| 成员 | `<LAB_USER>`（Linux） | SSH 登录、提交/查看自己的作业、读写自己工作区的小文件、读共享数据 | sudo、看别人作业、提交任意 Windows shell、跨成员写入 |
 | 管理员 | `<ADMIN_USER>`（Linux/Windows） | 开户、发钥、看全队列、维护 labd | 把管理员密码/key 发给成员 |
 | 执行器 | `labexec`（Linux）/ `labrunner`（Windows） | 通过强制命令拉取并执行作业 | 交互登录、改执行器代码 |
 | 兜底管理员 | 工作站本地的隐藏账户 | 控制台/服务破窗 | 网络/RDP 登录、进入 MCP 包 |
 
 `labexec` 与 `labrunner` 是服务身份，不是给人用的账户。`publicuser` 是历史共享账户，
 **不用于个人任务，也不作为新成员的模板**。
+
+工具边界：`lab_put`/`lab_get` 直连 SSH，只限个人工作区且默认 ≤8MB，**不进 labd 审计**；
+`lab_ssh` 默认不注册，只有成员自己在 MCP env 里设 `LAB_ALLOW_SSH=1` 才出现。
+成员本来就有正常 SSH shell，所以这不是提权，但它绕过 labd 的策略、配额与审计——
+**不要**把 `LAB_ALLOW_SSH=1` 写进默认 `mcp-config.json` 或 group zip。
 
 ---
 
@@ -336,7 +341,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 3) 拿工具和配置，二选一：
    A. 我发你 group-<ver>.zip：解压后 cd lab-mcp，运行
       .\install.ps1 -User <你的Linux用户名>；
-   B. 从 GitHub Releases 下载完整包/lab-mcp-0.3.0.zip，把我单独发的
+   B. 从 GitHub Releases 下载完整包/lab-mcp-0.4.0.zip，把我单独发的
       config.local.json 放到与 lab-mcp/ 平级的 group/，再 cd lab-mcp 安装。
    把生成的 mcp-config.json 合并进客户端，重启。
 4) 先跑手册 §5 的两条 SSH 验证，再让 agent 调 lab_workstation。
@@ -350,7 +355,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 | 时间 | 内容 | 目的 |
 |---|---|---|
 | 3 min | 画数据流：agent → 本机 lab-mcp → SSH → labd → 执行器 | 建立「它只是桥」的直觉 |
-| 3 min | 三条红线 + 四个工具 | 先讲边界，再讲功能 |
+| 3 min | 三条红线 + 工具集（默认 7 个，可选 lab_ssh） | 先讲边界，再讲功能 |
 | 4 min | 演示 `lab_workstation` → `lab_plan` → 提交 `print(123)` → `logs` | 看到完整闭环 |
 | 5 min | 每人现场生成 key、发 `.pub`、跑一次 `lab_workstation` | 当场排掉大部分配置错误 |
 

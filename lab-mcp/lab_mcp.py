@@ -6,27 +6,43 @@ per tool call.  This deliberately avoids streaming stdin over Windows
 OpenSSH, which does not forward redirected stdin until EOF (observed with
 OpenSSH_for_Windows_9.5p2).
 
-Tools: lab_workstation, lab_plan, lab_job, lab_usage.
+Tools: lab_workstation, lab_plan, lab_job, lab_exec, lab_usage, lab_put,
+lab_get, plus lab_ssh when LAB_ALLOW_SSH is enabled.
 
 Identity is supplied by the environment, never hard-coded:
   LAB_HOST (required), LAB_USER (required), LAB_KEY (required),
   LAB_PORT (default 2222), LAB_REMOTE_CLIENT (default /opt/lab/bin/labd-client),
-  LAB_WORKSPACE (optional: remote Windows workspace used as the default job cwd).
+  LAB_WORKSPACE (optional: remote Windows workspace used as the default job cwd),
+  LAB_PYTHON (optional: base Python for `lab_exec.code`),
+  LAB_ALLOW_SSH (optional: "1" registers the raw lab_ssh tool),
+  LAB_XFER_MB (optional: lab_put/lab_get size limit, default 8).
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import ntpath
 import os
 import platform
+import posixpath
+import re
 import shlex
 import shutil
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional
+import time
+from typing import Any, Dict, List, Optional, Tuple
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "lab-mcp", "version": "0.3.0"}
+SERVER_INFO = {"name": "lab-mcp", "version": "0.4.0"}
+
+MAX_EXEC_CODE = 4000          # labd policy max_arg_len is 4096
+MAX_EXEC_OUTPUT = 16000
+MAX_SSH_STDOUT = 32000
+MAX_SSH_STDERR = 8000
+DEFAULT_XFER_MB = 8
+MAX_XFER_MB = 64
 
 # Connection identity is deliberately NOT baked in: this file is a public,
 # generic tool.  The installer (or your MCP client config) supplies these.
@@ -67,26 +83,199 @@ def workspace() -> str:
     return trimmed if len(trimmed) >= 2 else value
 
 
+def allow_ssh() -> bool:
+    """True only when the operator explicitly opted into the raw ssh tool."""
+    return os.environ.get("LAB_ALLOW_SSH", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def xfer_limit_mb() -> int:
+    try:
+        value = int(os.environ.get("LAB_XFER_MB", "") or DEFAULT_XFER_MB)
+    except ValueError:
+        value = DEFAULT_XFER_MB
+    return max(1, min(MAX_XFER_MB, value))
+
+
+_PYTHON_BASE: Optional[str] = None
+
+
+def python_base() -> str:
+    """Resolve the workstation's base Python (Windows path).
+
+    Prefer `LAB_PYTHON`; otherwise ask labd's `status` once and cache it.  The
+    path is public configuration, not a secret, and keeping it server-side
+    avoids a second copy that can drift from labd.json.
+    """
+    global _PYTHON_BASE
+    env = os.environ.get("LAB_PYTHON", "").strip()
+    if env:
+        return env
+    if _PYTHON_BASE is None:
+        status = remote_call("status", {})
+        if isinstance(status, dict):
+            _PYTHON_BASE = str(status.get("python_base") or "").strip()
+    return _PYTHON_BASE or ""
+
+
+def _ssh_argv(remote_cmd: str) -> List[str]:
+    return [
+        SSH, "-T", "-p", PORT, "-i", KEY,
+        "-o", "IdentitiesOnly=yes",
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=10",
+        f"{USER}@{HOST}",
+        remote_cmd,
+    ]
+
+
+def _ssh_env() -> Dict[str, str]:
+    env = os.environ.copy()
+    # Git-for-Windows' MSYS ssh rewrites POSIX paths in argv (e.g.
+    # /opt/lab/bin/labd-client -> C:/Program Files/Git/opt/...).  Disable it
+    # so the remote command is passed verbatim.
+    env.setdefault("MSYS2_ARG_CONV_EXCL", "*")
+    return env
+
+
+def ssh_exec(remote_cmd: str, timeout: float, input_bytes: Optional[bytes] = None) -> Dict[str, Any]:
+    """Run one command over ssh and return raw bytes.
+
+    Used by lab_ssh / lab_put / lab_get.  Unlike `remote_call`, this does not
+    go through labd: the command runs as the member's Linux account.
+    """
+    try:
+        proc = subprocess.Popen(
+            _ssh_argv(remote_cmd),
+            stdin=subprocess.PIPE if input_bytes is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=_ssh_env(),
+        )
+    except OSError as exc:
+        raise LabError(f"ssh 启动失败：{exc}") from exc
+    timed_out = False
+    try:
+        out, err = proc.communicate(input=input_bytes, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        proc.kill()
+        try:
+            out, err = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            out, err = b"", b""
+    return {"exit_code": proc.returncode, "stdout": out, "stderr": err, "timed_out": timed_out}
+
+
+def _clip_text(text: str, limit: int) -> Tuple[str, bool]:
+    if len(text) <= limit:
+        return text, False
+    return "...[truncated]...\n" + text[-limit:], True
+
+
+def _windows_abs(path: str) -> bool:
+    return bool(re.match(r"^[A-Za-z]:[\\/]", path)) or path.startswith("\\\\")
+
+
+def _under_win(child: str, root: str) -> bool:
+    c = ntpath.normcase(ntpath.normpath(child))
+    r = ntpath.normcase(ntpath.normpath(root))
+    if c == r:
+        return True
+    if r.endswith(":\\"):
+        return c.startswith(r)
+    return c.startswith(r + "\\")
+
+
+def to_posix_path(win: str) -> str:
+    """Map a Windows drive path to WSL's /mnt/<drive>/... view."""
+    p = win.strip().replace("\\", "/")
+    if p.startswith("//"):
+        raise LabError(f"不支持 UNC 路径：{win}")
+    m = re.match(r"^([A-Za-z]):(?:/(.*))?$", p)
+    if not m:
+        raise LabError(f"不是 Windows 绝对路径：{win}")
+    rest = (m.group(2) or "").strip("/")
+    return "/mnt/" + m.group(1).lower() + ("/" + rest if rest else "")
+
+
+def from_posix_path(path: str) -> str:
+    """Map /mnt/<drive>/... back to a Windows drive path."""
+    norm = posixpath.normpath(path.strip())
+    m = re.match(r"^/mnt/([A-Za-z])(?:/(.*))?$", norm)
+    if not m:
+        raise LabError(f"只支持 /mnt/<盘符>/... 形式：{path}")
+    rest = (m.group(2) or "").replace("/", "\\")
+    drive = m.group(1).upper() + ":\\"
+    return drive + rest if rest else drive
+
+
+def resolve_workspace_path(raw: str) -> Dict[str, str]:
+    """Resolve a Windows/relative/WSL path and require it under the workspace."""
+    ws = workspace()
+    if not ws:
+        raise LabError("未配置 LAB_WORKSPACE；lab_put/lab_get 需要个人工作区")
+    value = (raw or "").strip()
+    if not value:
+        raise LabError("path 不能为空")
+    if "\x00" in value:
+        raise LabError("path 包含 NUL")
+    if value.startswith("/"):
+        win = from_posix_path(value)
+    elif _windows_abs(value):
+        win = ntpath.normpath(value)
+    else:
+        win = ntpath.normpath(ntpath.join(ws, value))
+    if not _under_win(win, ws):
+        raise LabError(f"路径不在个人工作区内：{win}")
+    return {"win": win, "posix": to_posix_path(win)}
+
+
+def resolve_ssh_cwd(raw: str) -> str:
+    """Resolve lab_ssh's cwd to a POSIX path; no workspace containment."""
+    value = (raw or "").strip()
+    if not value:
+        ws = workspace()
+        return to_posix_path(ws) if ws else ""
+    if value.startswith("/"):
+        return posixpath.normpath(value)
+    if _windows_abs(value):
+        return to_posix_path(value)
+    ws = workspace()
+    if not ws:
+        raise LabError("cwd 是相对路径，但未配置 LAB_WORKSPACE")
+    return to_posix_path(ntpath.normpath(ntpath.join(ws, value)))
+
+
 def build_instructions() -> str:
     """Server-level guidance sent once in the MCP initialize result."""
     ws = workspace()
+    lines = ["工作站 MCP 使用说明："]
     if ws:
-        return (
-            "工作站 MCP 使用说明：\n"
-            "- 提交前先用 lab_workstation 看队列/执行器，用 lab_plan 判断本机还是远端。\n"
-            f"- 你的个人工作区是 {ws}（工作站上的 Windows 路径）。\n"
-            f"- lab_job submit 省略 cwd 时默认使用该工作区；新项目请用 {ws}\\<project> 作为 cwd。\n"
-            "- project_id 省略时按 cwd 推断：工作区下第一段目录名；cwd 就是工作区根时不生成。\n"
-            "- 共享数据放管理员指定的 Public 目录；不要写入其他成员目录。\n"
-            "- argv、cwd、env 都会进入审计；不要放私钥、密码或 token。"
-        )
-    return (
-        "工作站 MCP 使用说明：\n"
-        "- 未配置 LAB_WORKSPACE；lab_job submit 必须显式提供 cwd，"
-        "且是工作站上的 Windows 绝对路径。\n"
-        "- 提交前先用 lab_workstation 看状态，用 lab_plan 判断本机还是远端。\n"
-        "- argv、cwd、env 都会进入审计；不要放私钥、密码或 token。"
-    )
+        lines += [
+            f"- 你的个人工作区是 {ws}（工作站上的 Windows 路径）。",
+            f"- lab_job/lab_exec 省略 cwd 时默认使用该工作区；新项目请用 {ws}\\<project> 作为 cwd。",
+            "- project_id 省略时按 cwd 推断：工作区下第一段目录名；cwd 就是工作区根时不生成。",
+        ]
+    else:
+        lines += [
+            "- 未配置 LAB_WORKSPACE；lab_job/lab_exec 必须显式提供 cwd，"
+            "且是工作站上的 Windows 绝对路径。",
+        ]
+    lines += [
+        "- 提交前先用 lab_workstation 看队列/执行器，用 lab_plan 判断本机还是远端。",
+        "- lab_exec 用于需要立即看结果的短命令（Python 代码或 argv），走 labd 队列/策略/审计；",
+        "  超过 60s 的任务用 lab_job。",
+        f"- lab_put/lab_get 用于个人工作区内的小文件（默认 ≤{xfer_limit_mb()}MB）；"
+        "它们直连 SSH，不经 labd 审计。",
+        "  长脚本先 lab_put 成 .py，再用 lab_exec/lab_job 运行。",
+        "- argv、cwd、env 都会进入审计；不要放私钥、密码或 token。",
+    ]
+    if allow_ssh():
+        lines += [
+            "- lab_ssh 已启用：它直接在成员 Linux 账户执行命令，绕过 labd 策略、超时与审计。",
+            "  只在明确需要 Linux 工具（bash/rsync/tar 等）时使用，不要用它替代 lab_job。",
+        ]
+    return "\n".join(lines)
 
 
 def debug_frame(direction: str, payload: Any) -> None:
@@ -114,19 +303,8 @@ def remote_call(method: str, params: Dict[str, Any], timeout: float = 60.0) -> A
     # command, so the whole remote command must be ONE argument with the
     # JSON shell-quoted.
     remote_cmd = " ".join(shlex.quote(x) for x in (REMOTE_CLIENT, "--call", method, payload))
-    cmd = [
-        SSH, "-T", "-p", PORT, "-i", KEY,
-        "-o", "IdentitiesOnly=yes",
-        "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=10",
-        f"{USER}@{HOST}",
-        remote_cmd,
-    ]
-    env = os.environ.copy()
-    # Git-for-Windows' MSYS ssh rewrites POSIX paths in argv (e.g.
-    # /opt/lab/bin/labd-client -> C:/Program Files/Git/opt/...).  Disable it
-    # so the remote command is passed verbatim.
-    env.setdefault("MSYS2_ARG_CONV_EXCL", "*")
+    cmd = _ssh_argv(remote_cmd)
+    env = _ssh_env()
     try:
         # 远端 labd-client 用 ensure_ascii=False 输出中文（策略拒绝理由等）。不指定编码时
         # Windows 会按 ANSI 代码页（cp936）解，模型看到的第一条拒绝理由就是乱码。
@@ -256,6 +434,41 @@ def infer_project_id(cwd: str, ws: str) -> str:
     return ntpath.basename(cwd_norm)
 
 
+def fill_defaults(job: Dict[str, Any]) -> Tuple[str, str]:
+    """Apply LAB_WORKSPACE as the default cwd and infer project_id in place."""
+    cwd_value = job.get("cwd")
+    if cwd_value is not None and not isinstance(cwd_value, str):
+        raise LabError("cwd 必须是字符串")
+    cwd = (cwd_value or "").strip()
+    ws = workspace()
+    if not cwd:
+        if not ws:
+            raise LabError("cwd 缺失，且未配置 LAB_WORKSPACE")
+        cwd = ws
+        job["cwd"] = ws
+    project_id = job.get("project_id")
+    if project_id is not None and not isinstance(project_id, str):
+        raise LabError("project_id 必须是字符串")
+    if project_id is None:
+        inferred = infer_project_id(cwd, ws)
+        if inferred:
+            job["project_id"] = inferred
+    return cwd, ws
+
+
+def _int_arg(args: Dict[str, Any], name: str, default: int, minimum: int, maximum: int) -> int:
+    raw = args.get(name)
+    if raw is None:
+        raw = default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise LabError(f"{name} 必须是整数") from None
+    if value < minimum or value > maximum:
+        raise LabError(f"{name} 超出范围：{minimum}–{maximum}")
+    return value
+
+
 JOB_SCHEMA = {
     "type": "object",
     "description": (
@@ -353,7 +566,106 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "lab_exec",
+        "description": (
+            "同步执行一个短 Python 作业，返回退出码与输出。走 labd 队列/策略/审计；"
+            "code 与 argv 二选一，省略 cwd 时用 LAB_WORKSPACE。"
+            "超过 wait_sec 仍未完成会返回 job_id，可继续用 lab_job 查询。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "Python 源码（≤4000 字符）；与 argv 二选一。",
+                },
+                "argv": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "description": "完整命令数组；argv[0] 必须是允许的 Python 解释器。",
+                },
+                "cwd": {
+                    "type": "string",
+                    "description": "工作站 Windows 绝对路径；省略时用 LAB_WORKSPACE。",
+                },
+                "env": {"type": "object", "additionalProperties": {"type": "string"}},
+                "timeout_sec": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 300,
+                    "description": "作业超时秒数，默认 60。",
+                },
+                "wait_sec": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 300,
+                    "description": "同步等待上限，默认 timeout_sec+5。",
+                },
+            },
+        },
+    },
+    {
+        "name": "lab_put",
+        "description": (
+            "把一个小文件写入个人工作区（直连 SSH，不经 labd 审计）。"
+            "path 用工作站 Windows 路径或相对工作区的路径；默认不覆盖已有文件。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "目标路径，必须在 LAB_WORKSPACE 下。"},
+                "content": {"type": "string", "description": "文件内容（文本或 base64）。"},
+                "encoding": {"type": "string", "enum": ["utf-8", "base64"]},
+                "overwrite": {"type": "boolean", "description": "为 true 才允许覆盖；默认 false。"},
+                "mkdir": {"type": "boolean", "description": "为 true 时自动创建父目录。"},
+            },
+            "required": ["path", "content"],
+        },
+    },
+    {
+        "name": "lab_get",
+        "description": (
+            "读取个人工作区内的一个小文件（直连 SSH，不经 labd 审计）。"
+            "文本按 UTF-8 返回，二进制按 base64 返回。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "源路径，必须在 LAB_WORKSPACE 下。"},
+                "encoding": {"type": "string", "enum": ["auto", "utf-8", "base64"]},
+                "max_bytes": {"type": "integer", "minimum": 1},
+            },
+            "required": ["path"],
+        },
+    },
 ]
+
+SSH_TOOL = {
+    "name": "lab_ssh",
+    "description": (
+        "在成员 Linux 账户执行一条一次性命令（无 PTY），返回 stdout/stderr/退出码。"
+        "这是原生 SSH 通道：绕过 labd 策略、资源记账与审计；默认不注册，"
+        "需要 LAB_ALLOW_SSH=1。"
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "command": {"type": "string", "description": "要交给远端 shell 的命令。"},
+            "cwd": {"type": "string", "description": "工作站 Windows 路径或 WSL 路径；省略时用工作区。"},
+            "timeout_sec": {"type": "integer", "minimum": 1, "maximum": 600},
+        },
+        "required": ["command"],
+    },
+}
+
+
+def tool_defs() -> List[Dict[str, Any]]:
+    tools = list(TOOLS)
+    if allow_ssh():
+        tools.append(SSH_TOOL)
+    return tools
 
 
 def tool_result(payload: Any, is_error: bool = False) -> Dict[str, Any]:
@@ -361,6 +673,229 @@ def tool_result(payload: Any, is_error: bool = False) -> Dict[str, Any]:
         "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}],
         "isError": is_error,
     }
+
+
+def _stderr_text(res: Dict[str, Any]) -> str:
+    return (res.get("stderr") or b"").decode("utf-8", "replace").strip()[:500]
+
+
+def call_exec(args: Dict[str, Any]) -> Dict[str, Any]:
+    code = args.get("code")
+    argv = args.get("argv")
+    if code is not None and argv is not None:
+        raise LabError("code 与 argv 只能给一个")
+    if code is not None:
+        if not isinstance(code, str) or not code.strip():
+            raise LabError("code 必须是非空字符串")
+        if len(code) > MAX_EXEC_CODE:
+            raise LabError(
+                f"code 超过 {MAX_EXEC_CODE} 字符；请先用 lab_put 写成 .py 文件，"
+                "再用 argv 运行"
+            )
+        interpreter = python_base()
+        if not interpreter:
+            raise LabError("无法确定 Python 解释器：请设置 LAB_PYTHON，或改用 argv 显式指定")
+        argv = [interpreter, "-c", code]
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
+        raise LabError("必须提供 code 或非空 argv 字符串数组")
+
+    job: Dict[str, Any] = {"kind": "python", "argv": argv, "class": "interactive"}
+    if args.get("cwd") is not None:
+        job["cwd"] = args["cwd"]
+    cwd, _ = fill_defaults(job)
+
+    timeout = _int_arg(args, "timeout_sec", 60, 1, 300)
+    wait = _int_arg(args, "wait_sec", min(timeout + 5, 300), 1, 300)
+    job["timeout_sec"] = timeout
+    job["resources"] = {"cpu_slots": 1, "mem_mb": 1024, "gpu": 0}
+    env = args.get("env")
+    if env is not None and not isinstance(env, dict):
+        raise LabError("env 必须是对象")
+    job_env = {str(k): str(v) for k, v in (env or {}).items()}
+    # The executor captures stdout as UTF-8; Python defaults to the ANSI code
+    # page on Windows, which turns Chinese file names into replacement chars.
+    job_env.setdefault("PYTHONIOENCODING", "utf-8")
+    job["env"] = job_env
+
+    started = time.time()
+    submitted = remote_call("submit", job, timeout=60)
+    job_id = submitted.get("job_id") if isinstance(submitted, dict) else None
+    if not job_id:
+        raise LabError(f"提交失败：{submitted}")
+    waited = remote_call(
+        "job.wait", {"job_id": job_id, "timeout": wait}, timeout=wait + 20
+    )
+    waited_job = waited.get("job") if isinstance(waited, dict) else {}
+    if not isinstance(waited_job, dict):
+        waited_job = {}
+
+    logs = remote_call("job.logs", {"job_id": job_id, "tail": 400}, timeout=30)
+    lines = logs.get("lines") if isinstance(logs, dict) else None
+    output = "\n".join(str(line) for line in (lines or []))
+    output, clipped = _clip_text(output, MAX_EXEC_OUTPUT)
+    timed_out = bool(waited.get("timeout")) if isinstance(waited, dict) else False
+
+    result: Dict[str, Any] = {
+        "job_id": job_id,
+        "state": waited_job.get("state"),
+        "exit_code": waited_job.get("exit_code"),
+        "cwd": cwd,
+        "elapsed_sec": round(time.time() - started, 2),
+        "timed_out": timed_out,
+        "output": output,
+        "truncated": bool(clipped or (logs.get("truncated") if isinstance(logs, dict) else False)),
+    }
+    if waited_job.get("project_id") is not None:
+        result["project_id"] = waited_job["project_id"]
+    if waited_job.get("error"):
+        result["error"] = waited_job["error"]
+    if timed_out:
+        result["hint"] = "作业仍在运行；用 lab_job get/logs 继续跟踪，或用 lab_job cancel 取消。"
+    return result
+
+
+def call_put(args: Dict[str, Any]) -> Dict[str, Any]:
+    content = args.get("content")
+    if not isinstance(content, str):
+        raise LabError("content 必须是字符串")
+    path = args.get("path")
+    if not isinstance(path, str):
+        raise LabError("path 必须是字符串")
+    target = resolve_workspace_path(path)
+    encoding = str(args.get("encoding") or "utf-8").strip().lower()
+    if encoding == "base64":
+        try:
+            data = base64.b64decode(content.encode("ascii"), validate=True)
+        except (binascii.Error, UnicodeEncodeError):
+            raise LabError("content 不是合法 base64") from None
+    elif encoding in ("utf-8", "utf8"):
+        data = content.encode("utf-8")
+    else:
+        raise LabError(f"不支持的 encoding：{encoding}（utf-8 / base64）")
+
+    limit = xfer_limit_mb() * 1024 * 1024
+    if len(data) > limit:
+        raise LabError(f"文件 {len(data)} 字节，超过 {xfer_limit_mb()} MB 上限")
+    if "\x00" in target["posix"]:
+        raise LabError("path 包含 NUL")
+
+    quoted = shlex.quote(target["posix"])
+    parts: List[str] = []
+    if args.get("mkdir"):
+        parent = posixpath.dirname(target["posix"])
+        parts.append(f"mkdir -p {shlex.quote(parent)}")
+    if not args.get("overwrite", False):
+        parts.append(f"if [ -e {quoted} ]; then echo FILE_EXISTS >&2; exit 17; fi")
+    parts.append(f"cat > {quoted}")
+    res = ssh_exec("; ".join(parts), timeout=120, input_bytes=data)
+    if res["timed_out"]:
+        raise LabError("上传超时")
+    if res["exit_code"] == 17:
+        raise LabError(f"目标已存在（overwrite=false）：{target['win']}")
+    if res["exit_code"] != 0:
+        raise LabError(f"上传失败：{_stderr_text(res) or res['exit_code']}")
+    return {
+        "path": target["win"],
+        "posix": target["posix"],
+        "bytes": len(data),
+    }
+
+
+def _decode_text(data: bytes) -> Optional[str]:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return None if "\x00" in text else text
+
+
+def call_get(args: Dict[str, Any]) -> Dict[str, Any]:
+    path = args.get("path")
+    if not isinstance(path, str):
+        raise LabError("path 必须是字符串")
+    target = resolve_workspace_path(path)
+    limit = xfer_limit_mb() * 1024 * 1024
+    max_bytes = args.get("max_bytes")
+    if max_bytes is None:
+        max_bytes = limit
+    else:
+        try:
+            max_bytes = int(max_bytes)
+        except (TypeError, ValueError):
+            raise LabError("max_bytes 必须是整数") from None
+        if max_bytes < 1:
+            raise LabError("max_bytes 必须大于 0")
+        max_bytes = min(max_bytes, limit)
+
+    quoted = shlex.quote(target["posix"])
+    cmd = (
+        f"if [ ! -f {quoted} ]; then echo NOT_A_FILE >&2; exit 18; fi; "
+        f"head -c {max_bytes + 1} {quoted}"
+    )
+    res = ssh_exec(cmd, timeout=120)
+    if res["timed_out"]:
+        raise LabError("读取超时")
+    if res["exit_code"] == 18:
+        raise LabError(f"文件不存在或不是普通文件：{target['win']}")
+    if res["exit_code"] != 0:
+        raise LabError(f"读取失败：{_stderr_text(res) or res['exit_code']}")
+
+    data = res["stdout"]
+    truncated = len(data) > max_bytes
+    if truncated:
+        data = data[:max_bytes]
+
+    encoding = str(args.get("encoding") or "auto").strip().lower()
+    if encoding not in ("auto", "utf-8", "utf8", "base64"):
+        raise LabError(f"不支持的 encoding：{encoding}（auto / utf-8 / base64）")
+    text = _decode_text(data)
+    if encoding in ("utf-8", "utf8") or (encoding == "auto" and text is not None):
+        return {
+            "path": target["win"],
+            "encoding": "utf-8",
+            "text": text if text is not None else data.decode("utf-8", "replace"),
+            "bytes": len(data),
+            "truncated": truncated,
+        }
+    return {
+        "path": target["win"],
+        "encoding": "base64",
+        "data": base64.b64encode(data).decode("ascii"),
+        "bytes": len(data),
+        "truncated": truncated,
+    }
+
+
+def call_ssh(args: Dict[str, Any]) -> Dict[str, Any]:
+    if not allow_ssh():
+        raise LabError("lab_ssh 未启用：需要 LAB_ALLOW_SSH=1")
+    command = args.get("command")
+    if not isinstance(command, str) or not command.strip():
+        raise LabError("command 必须是非空字符串")
+    timeout = _int_arg(args, "timeout_sec", 60, 1, 600)
+    raw_cwd = args.get("cwd")
+    if raw_cwd is not None and not isinstance(raw_cwd, str):
+        raise LabError("cwd 必须是字符串")
+    cwd = resolve_ssh_cwd(raw_cwd or "")
+    remote = f"cd {shlex.quote(cwd)} && {command}" if cwd else command
+
+    started = time.time()
+    res = ssh_exec(remote, timeout=timeout)
+    stdout, cut_out = _clip_text(res["stdout"].decode("utf-8", "replace"), MAX_SSH_STDOUT)
+    stderr, cut_err = _clip_text(res["stderr"].decode("utf-8", "replace"), MAX_SSH_STDERR)
+    result: Dict[str, Any] = {
+        "exit_code": res["exit_code"],
+        "stdout": stdout,
+        "stderr": stderr,
+        "cwd": cwd or None,
+        "timed_out": res["timed_out"],
+        "duration_sec": round(time.time() - started, 2),
+    }
+    if cut_out or cut_err:
+        result["truncated"] = True
+    if res["timed_out"]:
+        result["hint"] = "本地已按超时断开；远端进程可能仍在运行。"
+    return result
 
 
 def call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -392,24 +927,17 @@ def call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                     raise LabError("job 必须是对象")
                 job = dict(raw_job)
 
-                cwd_value = job.get("cwd")
-                if cwd_value is not None and not isinstance(cwd_value, str):
-                    raise LabError("job.cwd 必须是字符串")
-                cwd = (cwd_value or "").strip()
-                ws = workspace()
-                if not cwd:
-                    if not ws:
-                        raise LabError("job.cwd 缺失，且未配置 LAB_WORKSPACE")
-                    job["cwd"] = ws
-                    cwd = ws
+                # Same UTF-8 stdout fix as lab_exec; explicit caller values win.
+                if job.get("kind") == "python":
+                    raw_env = job.get("env")
+                    if raw_env is None:
+                        raw_env = {}
+                    if isinstance(raw_env, dict):
+                        merged = {str(k): str(v) for k, v in raw_env.items()}
+                        merged.setdefault("PYTHONIOENCODING", "utf-8")
+                        job["env"] = merged
 
-                project_id = job.get("project_id")
-                if project_id is not None and not isinstance(project_id, str):
-                    raise LabError("job.project_id 必须是字符串")
-                if project_id is None:
-                    inferred = infer_project_id(cwd, ws)
-                    if inferred:
-                        job["project_id"] = inferred
+                cwd, _ = fill_defaults(job)
 
                 result = remote_call("submit", job, timeout=120)
                 if isinstance(result, dict):
@@ -429,6 +957,14 @@ def call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             if action == "cancel":
                 return tool_result(remote_call("job.cancel", {"job_id": args["job_id"]}))
             raise LabError(f"未知 action: {action}")
+        if name == "lab_exec":
+            return tool_result(call_exec(args))
+        if name == "lab_put":
+            return tool_result(call_put(args))
+        if name == "lab_get":
+            return tool_result(call_get(args))
+        if name == "lab_ssh":
+            return tool_result(call_ssh(args))
         if name == "lab_usage":
             return tool_result(remote_call("usage", {"scan": bool(args.get("scan", False))}, timeout=180))
         raise LabError(f"未知工具: {name}")
@@ -455,7 +991,7 @@ def handle(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         elif method == "ping":
             result = {}
         elif method == "tools/list":
-            result = {"tools": TOOLS}
+            result = {"tools": tool_defs()}
         elif method == "tools/call":
             name = params.get("name")
             args = params.get("arguments") or {}

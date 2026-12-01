@@ -21,6 +21,14 @@ if (-not $Version) { $Version = Get-Date -Format 'yyyy.MM.dd' }
 $tag = "v$Version"
 if (-not $OutDir) { $OutDir = Join-Path $root ("dist\release\$tag") }
 
+# Read the MCP version from source so the release notes cannot drift again.
+$labMcpSource = Join-Path $root 'lab-mcp\lab_mcp.py'
+$mcpMatch = [regex]::Match(
+    [System.IO.File]::ReadAllText($labMcpSource),
+    'SERVER_INFO\s*=\s*\{[^}]*"version":\s*"([^"]+)"')
+if (-not $mcpMatch.Success) { throw 'cannot read SERVER_INFO.version from lab-mcp/lab_mcp.py' }
+$mcpVersion = $mcpMatch.Groups[1].Value
+
 $dirty = & git -C $root status --porcelain
 if ($dirty) { throw 'worktree is not clean; commit first so the release matches HEAD' }
 
@@ -68,7 +76,7 @@ $notes = @"
 | ``zju-ssh-helper-$tag.zip`` | 完整公开源码快照（client + lab-mcp + lab + docs） |
 | ``zju-ssh-v1.5.1-windows.zip`` | Windows 客户端 |
 | ``zju-ssh-v1.5.1-macos.zip`` | macOS / Linux 客户端 |
-| ``lab-mcp-0.3.0.zip`` | 独立 MCP 工具（组员需另配 group/config.local.json） |
+| ``lab-mcp-$mcpVersion.zip`` | 独立 MCP 工具（组员需另配 group/config.local.json） |
 | ``SHA256SUMS.txt`` | 完整性校验 |
 
 ### 组员

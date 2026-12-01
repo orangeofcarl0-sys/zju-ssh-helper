@@ -5,7 +5,7 @@
 > **完整步骤**：[`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
 > **字段/排错**：[`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.3.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.4.0` / `labd 0.1.0`）。
 
 ## 0. 先确认
 
@@ -14,7 +14,7 @@
 - [ ] Windows 有 `ssh.exe`：`ssh -V`。
 - [ ] 有 Python 3.9+：`py -3 --version`。
 - [ ] 二选一：拿到管理员发的 `group-<ver>.zip`，或从 GitHub Releases 下载了完整包 /
-  `lab-mcp-0.3.0.zip`。
+  `lab-mcp-0.4.0.zip`。
 - [ ] 解压后 `lab-mcp/` 与 `group/config.local.json` **平级**（group zip 已内置；
   公开包把管理员另发的 config 放进 `group/`）。
 
@@ -78,7 +78,7 @@ bash install.sh --user <LAB_USER>
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.3.0"}
+# {"name": "lab-mcp", "version": "0.4.0"}
 ```
 
 再把其中的 `mcpServers` 合并进客户端配置，重启客户端。
@@ -100,7 +100,8 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
   ConvertFrom-Json | ForEach-Object { $_.result.tools.name }
 ```
 
-期望四行：`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage`。
+期望七行：`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage` / `lab_exec` /
+`lab_put` / `lab_get`（开启 `LAB_ALLOW_SSH=1` 后第八行是 `lab_ssh`）。
 
 > Git Bash 会改写 `LAB_REMOTE_CLIENT`；请用 PowerShell，或加 `MSYS2_ENV_CONV_EXCL='*'`。
 
@@ -108,7 +109,13 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 
 > 调用 `lab_workstation`，告诉我队列、执行器、GPU 和磁盘余量。
 
-再跑冒烟作业：
+先跑同步冒烟（几秒出结果）：
+
+> 用 `lab_exec` 跑 `print(12345)`，把退出码和输出原文报给我。
+
+成功标志：`state=done`、`exit_code=0`、`output` 含 `12345`。
+
+再跑队列作业：
 
 > 用 `lab_job` 提交一个 python 作业：`kind=python`，
 > `argv=["<PYTHON_BASE>","-c","print(12345)"]`，
@@ -118,14 +125,17 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 
 成功标志：`done`、退出码 0、日志 `12345`。
 
-## 4. 四个工具
+## 4. 工具集
 
 | 工具 | 用途 | 关键点 |
 |---|---|---|
 | `lab_workstation` | 队列/执行器/GPU/磁盘 | 提交前先看；`workers=[]` 说明执行器没连上 |
 | `lab_plan` | 本机还是远端 | `placement=remote` 才提交；`local` 就在本机跑 |
 | `lab_job` | 提交/查询/日志/取消 | 作业 JSON 用 Windows 路径；设置 `timeout_sec` |
+| `lab_exec` | 同步跑短 Python | 默认 60s；超过 `wait_sec` 会返回 `job_id`，继续用 `lab_job` |
 | `lab_usage` | 用量/磁盘 | `scan=true` 很慢，别频繁扫 |
+| `lab_put` / `lab_get` | 工作区小文件（≤8MB） | 直连 SSH；只允许 `LAB_WORKSPACE` 下路径 |
+| `lab_ssh` | 原生一次性命令 | **默认关闭**；`LAB_ALLOW_SSH=1` 才出现 |
 
 ## 5. 最常见的 5 个错误
 
@@ -146,4 +156,5 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 3. **不把密码/token/敏感数据写进 `argv`/`env`/`cwd`。**
 
 另外：MATLAB 用 `labctl run matlab`；不要用共享账户跑个人任务；
-MCP 不能 sudo、不能恢复误删、不能上传本地文件。
+MCP 不能 sudo、不能恢复误删；文件只能读写个人工作区内 ≤8MB 的小文件。
+`lab_ssh` 默认关闭，开启后绕过 labd 策略与审计。

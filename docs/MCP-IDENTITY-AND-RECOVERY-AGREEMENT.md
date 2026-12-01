@@ -403,7 +403,8 @@ Protect-Secret $pw <LAB_HOME_WIN>\secrets\<RECOVERY_USER>.dpapi   # DPAPI LocalM
 
 1. 新成员 onboarding：只发 `.pub`，管理员登记后能登录；MCP 用 `LAB_USER` + `LAB_KEY` 路径。
 2. 旧 key 失效：删除指纹后旧私钥登录失败；新 key 成功。
-3. 工具无秘密：四个工具的输出不含私钥/密码。
+3. 工具无秘密：工具集（含 `lab_exec`/`lab_put`/`lab_get`/可选 `lab_ssh`）的输出
+   不含私钥/密码；`lab_ssh` 默认关闭，开启需本人显式配置并知晓其绕过 labd 审计。
 4. 一人一钥：不同成员不共用 key；`authorized_keys` 无重复 blob。
 5. 锁死：成员无法 SSH 时，MCP 不提供绕过；控制台/watchdog 恢复。
 

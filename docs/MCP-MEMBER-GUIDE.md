@@ -4,12 +4,12 @@
 > **第一次配置不要从本文件开始**——按 [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)
 > 做一遍；只想看最短路径用 [`MCP-QUICKSTART.md`](MCP-QUICKSTART.md)。
 >
-> **权威性**：本文件是**四个工具、作业字段、路径规则、故障排查**的唯一事实源。
+> **权威性**：本文件是**工具集、作业字段、路径规则、故障排查**的唯一事实源。
 > 连接变量见 [`../lab-mcp/README.md`](../lab-mcp/README.md)；身份策略见
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)；
 > 管理员操作见 [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.3.0` / `labd 0.1.0`）。字段与行为以代码为准；
+> **最后核对**：2026-12-02（`lab-mcp 0.4.0` / `labd 0.1.0`）。字段与行为以代码为准；
 > 本文与代码不一致时，先改本文。
 
 ---
@@ -19,8 +19,8 @@
 ### 1.1 一句话
 
 `lab-mcp` 是**你本机**的一个 stdio 进程。它用**你自己的 SSH 身份**登录工作站，
-调用 `/opt/lab/bin/labd-client`，把结果整理成四个工具返回给 agent。它不是远程桌面、
-不是共享服务、不是管理员通道。
+大部分工具调用 `/opt/lab/bin/labd-client`，把结果整理成受控工具返回给 agent。
+它不是远程桌面、不是共享服务、不是管理员通道。
 
 ```text
 你的机器（较不可信）                         工作站（较可信）
@@ -40,9 +40,12 @@
 四个关键点：
 
 1. **身份由 SSH 登录账户决定**，不是由 MCP 配置里的字符串决定。`LAB_USER` 必须是你自己的账户。
-2. 每次工具调用都新起一个 `ssh`，执行一次 `labd-client --call ...`；没有常驻连接、没有额外 token。
+2. 每次工具调用都新起一个 `ssh`，没有常驻连接、没有额外 token。
+   `lab_workstation`/`lab_plan`/`lab_job`/`lab_exec`/`lab_usage` 走
+   `labd-client`；`lab_put`/`lab_get`（以及可选的 `lab_ssh`）走成员 shell。
 3. `lab-mcp` 以你的 OS 用户权限运行，能读你有权限读的本地文件；只给你信任的 agent 开。
-4. 作业最终在 **Windows** 侧由 `labrunner` 执行，所以作业里的路径要用 **Windows 路径**。
+4. 作业最终在 **Windows** 侧由 `labrunner` 执行，所以作业里的路径要用 **Windows 路径**；
+   `lab_put`/`lab_get` 接受 Windows 路径，但实际写入走 WSL 的 `/mnt/<盘符>/...` 映射。
 
 ### 1.2 术语
 
@@ -60,13 +63,16 @@
 
 | 能力 | 状态 |
 |---|---|
-| `lab_workstation` / `lab_plan` / `lab_job` / `lab_usage` | **已上线** |
+| `lab_workstation` / `lab_plan` / `lab_job` / `lab_usage` | **已上线**（经 labd） |
+| `lab_exec` 同步短 Python 作业 | **已上线**（经 labd；默认 60s） |
+| `lab_put` / `lab_get` 小文件读写 | **已上线**（SSH；限个人工作区，默认 ≤8MB） |
+| `lab_ssh` 一次性原生命令 | **可选**（`LAB_ALLOW_SSH=1`；绕过 labd） |
 | `kind=python` 提交、查询、日志、取消 | **已上线** |
 | `kind=matlab`（成员） | **拒绝**；用 `labctl run matlab` |
 | `kind=shell`（成员） | **拒绝**；仅管理员 |
 | `kind=container` | **已移除**；不要使用 |
+| 任意大小文件传输、目录同步 | **未实现**；小文件用 `lab_put`/`lab_get`，大目录找管理员 |
 | `lab_key` / `lab_recover` / `lab_admin` | **未实现**（P2 设计） |
-| 文件上传/同步、反向唤醒 agent、本机 `rm` 拦截 | **未实现** |
 
 > 不要对 agent 说「帮我登记 key / 恢复误删 / 改系统」——它做不到。MCP 只做受控作业。
 
@@ -282,7 +288,143 @@
 - 长作业优先看 `lab_workstation` 的 `current`，不必频繁 `get`。
 - MCP 没有 `wait` action；终端里可用 `labctl job wait <job_id> [秒]`。
 
-### 2.4 `lab_usage`
+### 2.4 `lab_exec`
+
+同步跑一个**短 Python 作业**。内部是 `submit` + `job.wait` + `job.logs`，
+仍然走 labd 的策略、队列、超时和审计；只是默认用 `interactive` 类别，
+并在 `wait_sec` 内直接把结果返回。
+
+输入：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `code` | 二选一 | Python 源码，≤4000 字符；解释器由 `LAB_PYTHON` 或 `labd status.python_base` 提供 |
+| `argv` | 二选一 | 完整命令数组；`argv[0]` 必须是允许的 Python/conda 解释器 |
+| `cwd` | 否 | Windows 绝对路径；省略时用 `LAB_WORKSPACE` |
+| `timeout_sec` | 否 | 1–300，默认 60；执行器到点杀进程树 |
+| `wait_sec` | 否 | 1–300，默认 `timeout_sec+5`；超过就先返回 `job_id` |
+| `env` | 否 | 字符串键值对；MCP 默认注入 `PYTHONIOENCODING=utf-8` |
+
+示例（列目录）：
+
+```json
+{"code": "import os; print(os.getcwd()); print(sorted(os.listdir('.'))[:10])"}
+```
+
+返回：
+
+```json
+{
+  "job_id": "20261202-070204-3366f751",
+  "state": "done",
+  "exit_code": 0,
+  "cwd": "<LAB_WORKSPACE>",
+  "elapsed_sec": 2.6,
+  "timed_out": false,
+  "output": "<stdout/stderr 合并后的最后 400 行>",
+  "truncated": false
+}
+```
+
+规则：
+
+- **它不是 shell**：`kind` 固定 `python`，`cmd.exe`/`bash` 会被 labd 拒绝。
+- `state=done` 表示退出码 0；`failed` 看 `exit_code` 和 `output`；`timeout` 时
+  `exit_code` 可能为 `null`。
+- `timed_out=true` 只表示**本地等够了**，作业仍在跑；用 `lab_job get/logs` 继续跟，
+  或用 `lab_job cancel`。
+- 输出只回最后 400 行、最多 16000 字符；完整日志用 `lab_job logs`。
+- `code` 超过 4000 字符会报错：先 `lab_put` 写成 `.py`，再用
+  `argv=["<PYTHON_BASE>", "<LAB_WORKSPACE>\\proj\\x.py"]` 运行。
+- Windows Python 默认按 GBK 写 stdout；MCP 已默认注入 `PYTHONIOENCODING=utf-8`，
+  中文路径/文本不再乱码。显式传 `env.PYTHONIOENCODING` 会覆盖默认值。
+
+### 2.5 `lab_put`
+
+把一个小文件写进个人工作区。**直连 SSH，不经过 labd**。
+
+输入：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `path` | 是 | 相对工作区的路径（`proj/a.py`）或 Windows 绝对路径；必须在 `LAB_WORKSPACE` 下 |
+| `content` | 是 | 文件内容 |
+| `encoding` | 否 | `utf-8`（默认）或 `base64`（二进制） |
+| `overwrite` | 否 | 默认 `false`；目标已存在则报错，避免误覆盖 |
+| `mkdir` | 否 | 默认 `false`；为 `true` 时自动创建父目录 |
+
+示例：
+
+```json
+{"path": "proj/prep.py", "content": "print('hello')\n", "mkdir": true}
+```
+
+返回 `{"path": "D:\\...\\proj\\prep.py", "posix": "/mnt/d/.../prep.py", "bytes": 14}`。
+
+限制：
+
+- 单文件默认 ≤8MB（`LAB_XFER_MB` 可调，1–64）；
+- 路径必须在工作区内；`..`、其他成员目录、`/etc` 等会被拒绝；
+- 写入身份是你的 Linux 用户，不是 `labrunner`；数据盘通常 0777，执行器能读；
+- 它**不经过 labd 审计**，只受 MCP 本地路径检查保护；不要把敏感内容写进共享目录。
+
+典型工作流：`lab_put` 写脚本 → `lab_exec`/`lab_job` 运行 → `lab_get` 读结果。
+
+### 2.6 `lab_get`
+
+读取个人工作区内的小文件。**直连 SSH，不经过 labd**。
+
+输入：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `path` | 是 | 必须在 `LAB_WORKSPACE` 下 |
+| `encoding` | 否 | `auto`（默认）/ `utf-8` / `base64`；`auto` 能按 UTF-8 解码且无 NUL 时返回文本，否则 base64 |
+| `max_bytes` | 否 | 读取上限；默认 `LAB_XFER_MB`，超过则截断并置 `truncated=true` |
+
+返回文本示例：
+
+```json
+{"path": "D:\\...\\out.txt", "encoding": "utf-8", "text": "...", "bytes": 123, "truncated": false}
+```
+
+二进制返回 `{"encoding": "base64", "data": "..."}`。只用于日志、配置、小结果；
+大文件用 `lab_ssh` 的 `tail`/`grep`/`rsync` 或找管理员。
+
+### 2.7 `lab_ssh`（可选，默认关闭）
+
+在**你的 Linux 账户**执行一条一次性命令，最接近原生 ssh。默认不注册；
+在 MCP 配置的 `env` 里加 `"LAB_ALLOW_SSH": "1"` 并重启客户端后，`tools/list`
+才会出现 `lab_ssh`。
+
+输入：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `command` | 是 | 交给远端 shell 的命令字符串 |
+| `cwd` | 否 | 工作站 Windows 路径或 `/mnt/...`；省略时用 `LAB_WORKSPACE` |
+| `timeout_sec` | 否 | 1–600，默认 60 |
+
+示例：
+
+```json
+{"command": "pwd; df -h .; uname -s"}
+{"command": "tar czf proj-20261202.tar.gz proj", "cwd": "<LAB_WORKSPACE>"}
+```
+
+返回 `exit_code` / `stdout` / `stderr` / `cwd` / `timed_out` / `duration_sec`；
+stdout 最多 32KB、stderr 8KB。
+
+**这是唯一绕过 labd 的执行通道**：
+
+- 没有 `cwd` 白名单、没有 `kind` 校验、没有资源记账、没有 labd 审计；
+- `<DATA_ROOT>` 下各成员目录是 0777，一条 `rm -rf` 可以跨成员；
+- agent 可能被 prompt injection 利用；只在明确需要 `bash`/`rsync`/`tar`/`git`
+  等 Linux 工具时开启，平时保持关闭；
+- 无 PTY：`vim`、`top`、`sudo` 密码提示、`ssh -t` 都不能用；
+- 本地超时会杀掉 `ssh`，远端进程可能继续跑；必要时用 `pkill` 收尾。
+
+### 2.8 `lab_usage`
 
 输入：`{"scan": true|false}`。
 
@@ -304,6 +446,7 @@
 | 公共区 | `<DATA_ROOT_WIN>\Public` | `<DATA_ROOT>/Public` |
 | Python base | `<PYTHON_BASE>` | 由管理员给出的 WSL 路径 |
 | Conda envs | `<CONDA_ENVS>\<name>\python.exe` | 同上 |
+| `lab_put`/`lab_get` | Windows 路径或相对工作区 | 内部映射到 `/mnt/<盘符>/...` |
 
 规则：
 
@@ -311,6 +454,7 @@
 - `cwd` 可以省略，MCP 会用 `<LAB_WORKSPACE>`；新项目建议显式用
   `<LAB_WORKSPACE>\<project>`，避免把不同项目的文件堆在工作区根目录。
 - `/mnt/<drive>/...` 是 WSL 视角，Windows 执行器会报 `directory name is invalid`。
+  例外是 `lab_put`/`lab_get`/`lab_ssh`：它们本来就走 Linux，可以接受 `/mnt/...`。
 - 在 WSL 里可以用 `wslpath -w /mnt/<drive>/...` 转换。
 - 只写自己的目录；跨成员目录只读，写入前征得对方同意。
 
@@ -388,6 +532,27 @@ MATLAB 的在线/命名用户许可证绑定管理员的交互账户；在 `labr
 | 完成后清理中间文件 | 把工作站当永久网盘 |
 | MATLAB 用 `labctl run matlab` | 通过 MCP 提交 MATLAB |
 | 保护私钥 | 把私钥发群里/放共享盘 |
+| 短命令用 `lab_exec`，长任务用 `lab_job` | 用 `lab_exec` 跑几小时的训练 |
+| 小文件用 `lab_put`/`lab_get` | 用它传大数据集 |
+| 明确需要 Linux 工具才开 `lab_ssh` | 默认长期开启 `lab_ssh` |
+
+### 4.5 直连通道（`lab_put` / `lab_get` / `lab_ssh`）
+
+这三个工具不经过 labd，边界和前三类工具不同：
+
+| | labd 工具 | 直连工具 |
+|---|---|---|
+| 身份 | Linux 账户 → labd → Windows `labrunner` | 你的 Linux 账户直接执行 |
+| 路径检查 | labd 的 `allowed_roots` / `deny_roots` | `lab_put`/`lab_get` 只查工作区前缀；`lab_ssh` 不查 |
+| 审计 | SQLite 审计 + 作业日志 | 无 labd 记录 |
+| 资源/超时 | 队列、fair-share、进程树超时 | 只有本地 ssh 超时 |
+| 默认开启 | 是 | `lab_put`/`lab_get` 是；`lab_ssh` 否 |
+
+因此：
+
+- 不要用 `lab_put` 写别人的目录（会被 MCP 拒绝）或写敏感数据（直连，无审计）；
+- `lab_ssh` 是**运维/探索通道**，不是日常提交通道；能用 `lab_exec` 就用 `lab_exec`；
+- 任何"删除/移动/批量替换"命令，先在 `cwd` 里 `pwd` + `ls` 确认，再执行。
 
 ---
 
@@ -448,7 +613,10 @@ MATLAB 的在线/命名用户许可证绑定管理员的交互账户；在 `labr
     不要静默重试超过 2 次；重试用 idempotency_key。
 11. 完成后报告 job_id、state、exit_code、日志摘要、产物路径；提醒用户清理中间文件。
 12. 不要承诺 MCP 做不到的事：不能 sudo、不能改系统、不能恢复误删、
-    不能上传本地文件、不能唤醒 agent。
+    不能唤醒 agent；文件只能读写个人工作区内的小文件（lab_put/lab_get，默认 ≤8MB）。
+13. 短命令/看目录/读文件用 lab_exec；几十秒以上的任务用 lab_job；
+    需要落盘脚本时先用 lab_put 再运行。
+14. 不要主动请求启用 lab_ssh；默认关闭，且它绕过 labd 策略与审计。
 ```
 
 ---
@@ -515,8 +683,10 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o StrictHostKeyChecking=acce
 
 1. 先跑本地 stdio 自测（见手册 §7）——自测不过，客户端怎么配都没用；
 2. 自测过了但没有：配置语法/路径错，或**没重启客户端**；
-3. Codex 报 `timed out awaiting tools/list after 30s`：确认 `lab_mcp.py` ≥ 0.3.0；
-4. 仍不通：临时设 `LAB_MCP_DEBUG=<日志路径>` 抓 JSON-RPC 帧，复现后移除。
+3. Codex 报 `timed out awaiting tools/list after 30s`：确认 `lab_mcp.py` ≥ 0.3.0
+   （当前 0.4.0）；
+4. 看得到 7 个工具但没有 `lab_ssh`：正常，需要 `LAB_ALLOW_SSH=1`；
+5. 仍不通：临时设 `LAB_MCP_DEBUG=<日志路径>` 抓 JSON-RPC 帧，复现后移除。
 
 ### F6 `labd 调用失败` / `No such file or directory`
 
@@ -557,13 +727,17 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o StrictHostKeyChecking=acce
 ### F10 中文乱码
 
 - MCP 传输是 UTF-8；确保客户端/终端不是 GBK 强制解码；
-- Windows Python 可设 `PYTHONUTF8=1`；
+- `lab_exec` 和经 MCP 提交的 `kind=python` 作业默认注入
+  `PYTHONIOENCODING=utf-8`（显式 `env` 会覆盖）；
+- 用 `lab_job` 之外的通道（`labctl`）提交时，自己设 `PYTHONUTF8=1`；
 - 脚本里显式 `encoding="utf-8"`。
 
 ### F11 MCP 卡住/超时
 
-- 每次工具调用有超时：提交 120s、用量 180s、普通 60s；
-- SSH `ConnectTimeout=10`；
+- 每次工具调用有超时：`lab_exec` 默认 60s（可到 300s）、提交 120s、
+  用量 180s、普通 60s；
+- `lab_exec` 的 `wait_sec` 到期会返回 `job_id`，不是失败；继续用 `lab_job get`；
+- SSH `ConnectTimeout=10`；`lab_put`/`lab_get` 单文件默认 ≤8MB；
 - 网络抖动时重启客户端；不要并发大量 `lab_job` 调用；
 - 长作业不要用 MCP 阻塞等待，改用轮询 `get`。
 
@@ -651,7 +825,10 @@ P2 才规划；当前没有这个能力。
 | `LAB_KEY` | 是 | 私钥路径 |
 | `LAB_PORT` | 否 | 默认 `2222` |
 | `LAB_REMOTE_CLIENT` | 否 | 默认 `/opt/lab/bin/labd-client` |
-| `LAB_WORKSPACE` | 否 | 个人工作区（工作站 Windows 路径）；省略时 `cwd` 必须显式给 |
+| `LAB_WORKSPACE` | 否 | 个人工作区（工作站 Windows 路径）；省略时 `lab_job`/`lab_exec` 的 `cwd` 必须显式给 |
+| `LAB_PYTHON` | 否 | `lab_exec.code` 的解释器；不设时从 `labd status.python_base` 取 |
+| `LAB_ALLOW_SSH` | 否 | 设为 `1` 才注册 `lab_ssh`（绕过 labd，默认关闭） |
+| `LAB_XFER_MB` | 否 | `lab_put`/`lab_get` 单文件上限，默认 8，范围 1–64 |
 | `LAB_SSH` | 否 | 自定义 ssh 可执行文件 |
 | `LAB_MCP_DEBUG` | 否 | JSON-RPC 帧日志路径（排错用） |
 
@@ -684,17 +861,20 @@ ssh-keygen -R "[<LAB_HOST>]:2222"
 
 ## 附录 C：版本与更新
 
-- 当前 `lab_mcp.py` 版本：`0.3.0`（`lab_mcp.py --version` 可查）；
+- 当前 `lab_mcp.py` 版本：`0.4.0`（`lab_mcp.py --version` 可查）；
 - 更新：下载新 Release（或换新 zip）→ 重跑 `lab-mcp/install.ps1` / `install.sh` → 重启客户端；
 - 旧文件会备份成 `.bak-<时间戳>`；
-- 0.3.0 起 `initialize` 会带工作区说明；`lab_job` 省略 `cwd` 时默认用 `LAB_WORKSPACE`；
+- 0.3.0：`initialize` 带工作区说明；`lab_job` 省略 `cwd` 时默认用 `LAB_WORKSPACE`；
+- 0.4.0：新增 `lab_exec`（同步短作业）、`lab_put`/`lab_get`（工作区小文件）、
+  可选 `lab_ssh`；`labd status` 增加 `python_base`；
 - 工具 schema 变更会升 minor 并在组内公告；不要回滚到来源不明的旧包。
 
 ## 附录 D：客户端配置模板
 
 安装器生成的 `mcp-config.json` 是通用 `mcpServers` 结构；不同客户端的放置方式如下。
-`<lab_mcp.py 路径>` 用安装器打印的绝对路径；`env` 六个变量原样复制
-（没有 `LAB_WORKSPACE` 时就是五个）。
+`<lab_mcp.py 路径>` 用安装器打印的绝对路径；`env` 里安装器写出的变量原样复制
+（通常是 6 个；没有 `LAB_WORKSPACE` 时是 5 个）。`LAB_ALLOW_SSH` / `LAB_PYTHON` /
+`LAB_XFER_MB` 是可选变量，按需手动加。
 
 ### Codex（TOML）
 

@@ -1,8 +1,8 @@
 # lab-mcp
 
-工作站 `labd` 的 **stdio MCP server**。纯 Python 标准库，无第三方依赖；把四个工具
-（`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage`）暴露给 Codex、ZCode、
-Claude 等 MCP 客户端。
+工作站 `labd` 的 **stdio MCP server**。纯 Python 标准库，无第三方依赖；把
+`lab_workstation` / `lab_plan` / `lab_job` / `lab_exec` / `lab_usage` /
+`lab_put` / `lab_get`（可选 `lab_ssh`）暴露给 Codex、ZCode、Claude 等 MCP 客户端。
 
 > **这个目录本身不含任何工作站地址、账户或密钥。** 连接身份全部由环境变量注入，
 > 所以它可以作为普通公开工具分发。
@@ -30,7 +30,10 @@ Claude 等 MCP 客户端。
 | `LAB_KEY` | **是** | — | 私钥**路径**（不是私钥内容） |
 | `LAB_PORT` | 否 | `2222` | SSH 端口 |
 | `LAB_REMOTE_CLIENT` | 否 | `/opt/lab/bin/labd-client` | 远端 RPC 客户端 |
-| `LAB_WORKSPACE` | 否 | 空 | 工作站上的 Windows 工作区路径；设置后 `lab_job` 省略 `cwd` 时默认用它 |
+| `LAB_WORKSPACE` | 否 | 空 | 工作站上的 Windows 工作区路径；设置后 `lab_job`/`lab_exec` 省略 `cwd` 时默认用它 |
+| `LAB_PYTHON` | 否 | 自动 | `lab_exec.code` 用的 Python 解释器；不设时从 `labd status.python_base` 取 |
+| `LAB_ALLOW_SSH` | 否 | 空 | 设为 `1` 才注册原始 `lab_ssh` 工具（绕过 labd，见下） |
+| `LAB_XFER_MB` | 否 | `8` | `lab_put`/`lab_get` 单文件上限，1–64 |
 | `LAB_SSH` | 否 | 自动 | 自定义 ssh 可执行文件；Windows 优先用系统 OpenSSH |
 | `LAB_MCP_DEBUG` | 否 | 空 | 设为文件路径时记录 JSON-RPC 帧（排错用，含路径） |
 
@@ -40,14 +43,14 @@ Claude 等 MCP 客户端。
 
 ```bash
 python3 lab_mcp.py --version
-# {"name": "lab-mcp", "version": "0.3.0"}
+# {"name": "lab-mcp", "version": "0.4.0"}
 ```
 
 ---
 
 ## 安装器
 
-从 GitHub Releases 下载 `lab-mcp-0.3.0.zip`（或完整包），解压后进入 `lab-mcp/`。
+从 GitHub Releases 下载 `lab-mcp-0.4.0.zip`（或完整包），解压后进入 `lab-mcp/`。
 组员还需要 `group/config.local.json`（管理员私下发；`group-<ver>.zip` 已内置）。
 
 安装器默认读 `lab-mcp/` **上一级**的 `group/`，所以解压后的布局必须是：
@@ -109,7 +112,7 @@ bash install.sh --user <LAB_USER> --workspace '<DATA_ROOT_WIN>\<LAB_USER>'
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.3.0"}
+# {"name": "lab-mcp", "version": "0.4.0"}
 ```
 
 `-DryRun` / `--dry-run` 只打印将写入的配置，不落盘。
@@ -166,12 +169,29 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 
 ## 工具
 
-| 工具 | 作用 |
-|---|---|
-| `lab_workstation` | 队列、执行器、GPU、磁盘状态 |
-| `lab_plan` | 本机还是工作站执行（含 RPC `assess`） |
-| `lab_job` | `submit` / `list` / `get` / `logs` / `cancel` |
-| `lab_usage` | 成员/项目用量与磁盘余量 |
+| 工具 | 作用 | 通道 |
+|---|---|---|
+| `lab_workstation` | 队列、执行器、GPU、磁盘状态 | labd |
+| `lab_plan` | 本机还是工作站执行（含 RPC `assess`） | labd |
+| `lab_job` | `submit` / `list` / `get` / `logs` / `cancel` | labd |
+| `lab_exec` | 同步执行一条短 Python 作业，直接返回退出码与输出 | labd |
+| `lab_usage` | 成员/项目用量与磁盘余量 | labd |
+| `lab_put` | 把 ≤8MB 的小文件写入个人工作区 | SSH |
+| `lab_get` | 读回个人工作区内的小文件 | SSH |
+| `lab_ssh` | 一次性原生命令（需 `LAB_ALLOW_SSH=1`） | SSH |
+
+`lab_exec` 是 `lab_job submit` + `job.wait` + `job.logs` 的封装：仍然走 labd 的
+策略、队列、超时和审计，只是默认 `class=interactive`、`timeout_sec=60`，
+并在 `wait_sec` 内直接把结果返回。`code`（Python 源码，≤4000 字符）与 `argv`
+二选一；长脚本先用 `lab_put` 写成 `.py`，再用 `argv` 运行。
+
+`lab_put` / `lab_get` 与 `lab_ssh` 不经 labd：它们用成员自己的 Linux 账户
+直连 SSH。`lab_put`/`lab_get` 只允许 `LAB_WORKSPACE` 下的路径（防误写，不是
+安全边界）；`lab_ssh` 必须显式开启，等价于把成员 shell 交给模型：
+
+```json
+"env": { "LAB_ALLOW_SSH": "1" }
+```
 
 字段、限制、错误码见 [`../docs/MCP-MEMBER-GUIDE.md`](../docs/MCP-MEMBER-GUIDE.md) §2。
 
@@ -184,6 +204,9 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 - 安装器只从本目录复制代码；校验和不匹配会中止。
 - 不要在全员可写的共享目录直接运行 MCP server（供应链风险），先复制到本机目录。
 - MCP 不读 ssh-agent：`BatchMode=yes` + `IdentitiesOnly=yes`；带口令的 key 会认证失败。
+- `lab_put`/`lab_get`/`lab_ssh` 不经过 labd 审计；其中 `lab_ssh` 默认不注册，
+  开启后模型可在成员 Linux 账户执行任意命令（包括跨成员 0777 目录）。
+  需要这条通道时明确告知使用者，不要把它写进默认分发配置。
 
 ---
 
@@ -194,5 +217,7 @@ cd lab-mcp
 python -m unittest discover -s tests -v
 ```
 
-测试覆盖 `initialize`（含 `instructions`/工作区）、`tools/list`（4 个工具与 `job` schema）、
-`--version`、缺 env、`lab_job submit` 的默认 `cwd`/`project_id` 注入和显式值优先级。
+测试覆盖 `initialize`（含 `instructions`/工作区/原始 ssh 警告）、`tools/list`
+（7 个默认工具、`lab_ssh` 开关、`job` schema）、`--version`、缺 env、
+`lab_job submit` 的默认 `cwd`/`project_id` 注入与显式值优先级，以及
+`lab_exec`/`lab_put`/`lab_get`/`lab_ssh` 的参数、路径边界和输出截断。
