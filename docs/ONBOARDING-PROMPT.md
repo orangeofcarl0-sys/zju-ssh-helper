@@ -7,7 +7,7 @@
 > **配套**：逐步手册 [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
 > 字段/排错 [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
 >
-> **最后核对**：2026-11-30（`lab-mcp 0.2.0`）。
+> **最后核对**：2026-12-01（`lab-mcp 0.2.0`）。
 
 ---
 
@@ -46,8 +46,9 @@ SSH 端口         : 2222          （WSL sshd，不是 22）
 远端 labd 客户端  : /opt/lab/bin/labd-client
 主机 ed25519 指纹 : <HOST_FINGERPRINT>   （管理员从私有记录里填）
 我的 Linux 用户名 : <LAB_USER>
+解压目录          : <解压后的根目录，例如 C:/Users/<我>/lab/zju-ssh-helper-v2026.12.01>
 lab_mcp.py 路径   : <安装后的绝对路径，例如 C:/Users/<我>/AppData/Local/lab-mcp/lab_mcp.py>
-私有连接配置      : <例如 C:/Users/<我>/zju-ssh-helper/group/config.local.json>
+私有连接配置      : <解压目录>/group/config.local.json（group zip 已内置；公开包需另放）
 我用的客户端      : <Codex / ZCode / Claude Code 三选一>
 
 ════ 阶段 1：体检（只读，不通过就停）════
@@ -96,10 +97,15 @@ lab_mcp.py 路径   : <安装后的绝对路径，例如 C:/Users/<我>/AppData/
   Connection timed out          → 网络问题，回阶段 1。
 
 ════ 阶段 5：安装并确认 lab_mcp.py 版本 ════
-先在解压后的根目录运行安装器（不要手抄 host/port）：
-  cd lab-mcp
-  .\install.ps1 -User <LAB_USER> -Config "<私有连接配置>"
-安装器会校验 SHA256、复制到 %LOCALAPPDATA%\lab-mcp\lab_mcp.py，并生成 mcp-config.json。
+先检查解压目录布局（group/ 必须与 lab-mcp/ 平级）：
+  <解压目录>\lab-mcp\
+  <解压目录>\group\config.local.json
+如果 config 不在这个位置，停下来问我路径，不要猜。布局正确时运行：
+  cd <解压目录>\lab-mcp
+  .\install.ps1 -User <LAB_USER>
+（只有布局不同才追加 -Config "<私有连接配置>"）
+安装器会校验配置与 SHA256、复制到 %LOCALAPPDATA%\lab-mcp\lab_mcp.py，
+并生成 mcp-config.json。
 然后运行：
   py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
   - 必须输出 0.2.0 或更新。低于 0.2.0 会带硬编码连接信息（且 Windows 下可能
@@ -177,7 +183,7 @@ JSON 里反斜杠要写成 \\，TOML 里用正斜杠 / 或单引号字面量。�
 | `<HOST_FINGERPRINT>` | 主机 ed25519 指纹 | 从私有记录取；另发前 8 位让组员独立核对 |
 | `<LAB_USER>` | 该组员的 Linux 用户名 | 不是 Windows 账户名 |
 | `<lab_mcp.py 路径>` | 安装后的绝对路径 | 统一用 `C:/Users/<他>/AppData/Local/lab-mcp/lab_mcp.py` |
-| `<私有连接配置>` | `group/config.local.json` 路径 | 私下发，或 group zip 内置 |
+| `<私有连接配置>` | `group/config.local.json` 路径 | 公开包放在 `<解压目录>/group/`；group zip 已内置 |
 | `<客户端>` | 他实际用的客户端 | 决定阶段 7 走哪个分支 |
 
 > **不要**只依赖 prompt 里的指纹常量。另发一条消息/口头告诉他前 8 位，
@@ -190,8 +196,8 @@ JSON 里反斜杠要写成 \\，TOML 里用正斜杠 / 或单引号字面量。�
 ```text
 帮我接上课题组工作站的 MCP。工作站 <LAB_HOST>:2222，远端客户端
 /opt/lab/bin/labd-client，主机指纹应为 <HOST_FINGERPRINT>。
-我的 Linux 用户名是 <LAB_USER>，Releases 包/group zip 在 <路径>，私有连接配置在
-<config.local.json 路径>，我用 <客户端>。
+我的 Linux 用户名是 <LAB_USER>。我拿到的是 <group zip / 公开 Release 包>，解压在
+<解压目录>；group/config.local.json <已内置 / 由管理员单独发到该目录>。我用 <客户端>。
 
 要求：
 1. 先体检：py -3 --version、ssh -V、Test-NetConnection <LAB_HOST> -Port 2222 -InformationLevel Quiet

@@ -5,7 +5,7 @@
 > **完整步骤**：[`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
 > **字段/排错**：[`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
 >
-> **最后核对**：2026-11-30（`lab-mcp 0.2.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-01（`lab-mcp 0.2.0` / `labd 0.1.0`）。
 
 ## 0. 先确认
 
@@ -13,8 +13,10 @@
 - [ ] 你的机器能访问 `<LAB_HOST>:2222`（校内/VPN）。
 - [ ] Windows 有 `ssh.exe`：`ssh -V`。
 - [ ] 有 Python 3.9+：`py -3 --version`。
-- [ ] 你从 GitHub Releases 下载了完整包 / `lab-mcp-0.2.0.zip`，或拿到 `group-<ver>.zip`。
-- [ ] 你有 `config.local.json`（Releases 包需另放到 `group/`；group zip 已内置）。
+- [ ] 二选一：拿到管理员发的 `group-<ver>.zip`，或从 GitHub Releases 下载了完整包 /
+  `lab-mcp-0.2.0.zip`。
+- [ ] 解压后 `lab-mcp/` 与 `group/config.local.json` **平级**（group zip 已内置；
+  公开包把管理员另发的 config 放进 `group/`）。
 
 ## 1. 四步
 
@@ -50,20 +52,35 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 
 ### ④ 安装并接入客户端
 
+先确认布局——`group/` 必须和 `lab-mcp/` 平级：
+
+```text
+<解压目录>\
+├─ lab-mcp\
+└─ group\config.local.json
+```
+
 ```powershell
-cd lab-mcp
+cd <解压目录>\lab-mcp
 .\install.ps1 -User <LAB_USER>
 ```
 
 macOS / Linux：
 
 ```bash
-cd lab-mcp
+cd <解压目录>/lab-mcp
 bash install.sh --user <LAB_USER>
 ```
 
 安装器读取 `../group/config.local.json`、校验 `SHA256SUMS.txt`，生成 `mcp-config.json`。
-把其中的 `mcpServers` 合并进客户端配置，重启客户端。
+先确认版本：
+
+```powershell
+py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
+# {"name": "lab-mcp", "version": "0.2.0"}
+```
+
+再把其中的 `mcpServers` 合并进客户端配置，重启客户端。
 
 - Codex：`%USERPROFILE%\.codex\config.toml` → `[mcp_servers.lab]`
 - ZCode：`%USERPROFILE%\.zcode\cli\config.json` → `mcp.servers.lab`

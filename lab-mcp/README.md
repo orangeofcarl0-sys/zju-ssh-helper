@@ -46,7 +46,18 @@ python3 lab_mcp.py --version
 ## 安装器
 
 从 GitHub Releases 下载 `lab-mcp-0.2.0.zip`（或完整包），解压后进入 `lab-mcp/`。
-组员还需要 `group/config.local.json`（管理员私下发；group zip 已内置）。
+组员还需要 `group/config.local.json`（管理员私下发；`group-<ver>.zip` 已内置）。
+
+安装器默认读 `lab-mcp/` **上一级**的 `group/`，所以解压后的布局必须是：
+
+```text
+<解压目录>\
+├─ lab-mcp\                  ← 在这里运行安装器
+└─ group\config.local.json   ← 与 lab-mcp 平级
+```
+
+放成 `lab-mcp\group\` 会报 `config not found`；也可以用 `-Config` / `--config`
+直接指定配置路径。
 
 `install.ps1`（Windows）和 `install.sh`（macOS/Linux）会：
 
@@ -54,22 +65,28 @@ python3 lab_mcp.py --version
 2. 用 `SHA256SUMS.txt` 校验 `lab_mcp.py`；
 3. 复制到本机可写目录并备份旧文件；
 4. 生成 `mcp-config.json`（可直接合并进 MCP 客户端）；
-5. 可选 `-Test` / `--test` 直接跑一次 `hello`。
+5. 可选 `-Test` / `--test` 直接跑一次 `hello`（要求已预置 `known_hosts`）。
 
 ### Windows
 
 ```powershell
-cd lab-mcp
+cd <解压目录>\lab-mcp
 .\install.ps1 -User <LAB_USER>
 ```
 
 默认装到 `%LOCALAPPDATA%\lab-mcp\lab_mcp.py`，配置写到同目录 `mcp-config.json`。
 私钥默认 `%USERPROFILE%\.ssh\lab_ed25519`，可用 `-Key` 指定。
 
+执行策略禁止脚本时：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -User <LAB_USER>
+```
+
 ### macOS / Linux
 
 ```bash
-cd lab-mcp
+cd <解压目录>/lab-mcp
 bash install.sh --user <LAB_USER>
 ```
 
@@ -77,6 +94,15 @@ bash install.sh --user <LAB_USER>
 
 > zip 在 Windows 上打包可能丢失 Unix 执行位；用 `bash install.sh` 可避免
 > `Permission denied`（或在解压目录 `chmod +x install.sh`）。
+
+### 验证安装
+
+```powershell
+py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
+# {"name": "lab-mcp", "version": "0.2.0"}
+```
+
+`-DryRun` / `--dry-run` 只打印将写入的配置，不落盘。
 
 ### 没有组内配置时
 

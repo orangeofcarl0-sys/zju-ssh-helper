@@ -37,7 +37,7 @@
 | 顺序 | 文档 | 时间 | 说明 |
 |---|---|---|---|
 | 1 | [`MCP-QUICKSTART.md`](MCP-QUICKSTART.md) | 3 分钟 | 先判断要做什么 |
-| 2 | [`RELEASES.md`](RELEASES.md) | 1 分钟 | 从 Releases 下载哪个资产 |
+| 2 | [`RELEASES.md`](RELEASES.md) | 5 分钟 | 选哪个资产、两条获取路线、校验/安装/更新 |
 | 3 | [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) | 30 分钟 | **照着做**，每步有期望输出 |
 | 4 | [`ONBOARDING-PROMPT.md`](ONBOARDING-PROMPT.md) | 1 分钟 | 懒人路线：把 prompt 粘给 agent |
 | 5 | [`../lab-mcp/README.md`](../lab-mcp/README.md) | 2 分钟 | MCP 工具本体与环境变量 |
@@ -50,6 +50,7 @@
 | 四个工具怎么用 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §2 |
 | 作业字段怎么写 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §2.3 |
 | 路径/解释器规则 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §3 |
+| 更新 / 换包 / 卸载 | [`RELEASES.md`](RELEASES.md) §6–§7 |
 | 报错看不懂 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §6（F1–F12） |
 | 什么绝对不能做 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) §4 + [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md) |
 
@@ -84,6 +85,7 @@
 | 事实 | 唯一来源 |
 |---|---|
 | 连接环境变量、默认值、安装器参数 | [`../lab-mcp/README.md`](../lab-mcp/README.md) |
+| Release 资产、group zip、成员获取与更新 | [`RELEASES.md`](RELEASES.md) |
 | 组员逐步安装 | [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) |
 | 3 分钟速查 | [`MCP-QUICKSTART.md`](MCP-QUICKSTART.md) |
 | 四个工具、作业字段、路径、故障排查 | [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md) |
@@ -106,6 +108,7 @@ README.md                     项目地图（先看这个）
 └─ docs/INDEX.md              本页：按角色导航 + 文档分工
    ├─ 组员
    │  ├─ MCP-QUICKSTART.md           3 分钟
+   │  ├─ RELEASES.md                 资产/获取/校验/更新
    │  ├─ MCP-ONBOARDING-MANUAL.md    30 分钟逐步
    │  ├─ ONBOARDING-PROMPT.md        agent 代跑
    │  └─ MCP-MEMBER-GUIDE.md         参考书（工具/字段/排错）

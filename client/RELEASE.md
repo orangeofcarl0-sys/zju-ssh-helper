@@ -59,7 +59,7 @@ powershell -NoProfile -File release\release-gate.ps1 -ReleaseTag v<新版本>
 4. 提交       git add -A && git commit -m "release: vX.Y.Z"
 5. （可选）在当前仓库打 tag： git tag vX.Y.Z
 6. 把 dist\zju-ssh-vX.Y.Z-windows.zip / -macos.zip / SHA256SUMS.txt
-   发给组内；或让组员直接用仓库里的 client/。
+   发给组内，或按 [`../docs/RELEASES.md`](../docs/RELEASES.md) 发布到 GitHub Releases。
 ```
 
 没有自动 Release 工作流；公开资产由仓库根的

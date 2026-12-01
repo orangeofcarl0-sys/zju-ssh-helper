@@ -59,7 +59,8 @@ certutil -hashfile zju-ssh-v<版本>-windows.zip SHA256
 ```
 
 ```bash
-# macOS / Linux（与 SHA256SUMS.txt 对照，或 shasum -a 256 -c SHA256SUMS.txt）
+# macOS / Linux：先 grep 出对应行，再比对（-c 会要求表里所有 zip 都在）
+grep 'zju-ssh-v<版本>-macos.zip' SHA256SUMS.txt
 shasum -a 256 zju-ssh-v<版本>-macos.zip
 ```
 
@@ -71,7 +72,7 @@ shasum -a 256 zju-ssh-v<版本>-macos.zip
 
 工作站管理员已为你开通账户并告知账户名；你与工作站都能访问互联网。
 
-1. 解压发布包（或使用仓库的 `client/` 目录）到任意目录（建议避开含中文的路径）；
+1. 把 zip 解压到**一个专用空目录**（zip 根目录就是文件，没有外层文件夹；路径避开中文）；
 2. 双击 **`Start-GUI.bat`**，填写：
    - 工作站上的 SSH 账户名（管理员告知）；
    - 工作站地址（如 `192.0.2.10`，管理员告知；本工具无默认地址，必须逐字填写）；

@@ -7,7 +7,7 @@
 
 > **角色不同，拿的东西不同**：
 > - 管理员：完整 `group/`（config + privacy + ops）；
-> - 组员：只需要 `config.local.json`（通过私有仓库或 group zip），不需要 ops/denylist。
+> - 组员：只需要 `config.local.json`（管理员私发，或 group zip 内置），不需要 ops/denylist。
 
 ---
 
@@ -41,13 +41,60 @@ git check-ignore group/config.local.json group/privacy.local.json
 
 ## 2. 组员：拿到连接配置
 
-| 方式 | 组员做什么 | 管理员做什么 |
-|---|---|---|
-| Releases + config（推荐） | 从公开 Releases 下载完整包 / `lab-mcp-0.2.0.zip`；把管理员发的 `config.local.json` 放进 `group/` | 私下发 `config.local.json` |
-| group zip | 收 `group-<ver>.zip`，解压即含 `lab-mcp/` 与 `group/config.local.json` | `tools/build-group.ps1` 打包并私下发送 |
+组员不需要整个私有仓库，只需要 `config.local.json`。管理员有两种发法：
 
-整个 `zju-ssh-group` 私有仓库只给管理员；普通组员不需要 `private.md`、`privacy.local.json`
-或 `ops/`。**不要**把 `group-<ver>.zip` 发到群文件、公开渠道或共享盘——它含真实连接参数。
+| 方式 | 管理员发什么 | 组员做什么 |
+|---|---|---|
+| **group zip（推荐）** | `group-<ver>.zip` + SHA256 | 解压 → `cd lab-mcp` → 安装 |
+| 公开 Release + config | 公开链接 + `config.local.json` | 解压公开包 → 放 `group/` → 安装 |
+
+### 2.1 group zip（推荐）
+
+zip 里已经带好：
+
+```text
+lab-mcp/
+group/config.local.json      ← 真实连接参数
+docs/
+README.txt
+```
+
+组员解压到独立目录后先看 `README.txt`，再直接安装，**不需要再要配置**：
+
+```powershell
+cd <解压目录>\lab-mcp
+.\install.ps1 -User <LAB_USER>
+```
+
+```bash
+cd <解压目录>/lab-mcp
+bash install.sh --user <LAB_USER>
+```
+
+哈希按管理员给的 SHA256 值（或 `.sha256` 文件）核对，对不上就重新要。
+
+### 2.2 公开 Release + 单独 config
+
+组员从 Releases 下载完整包或 `lab-mcp-<ver>.zip`，解压后把管理员私发的
+`config.local.json` 放到与 `lab-mcp/` **平级**的 `group/`：
+
+```text
+<解压目录>\
+├─ lab-mcp\
+└─ group\config.local.json
+```
+
+再 `cd lab-mcp` 安装。放成 `lab-mcp\group\` 会报 `config not found`。
+
+### 2.3 边界
+
+- 整个 `zju-ssh-group` 私有仓库只给管理员；普通组员不需要 `private.md`、
+  `privacy.local.json` 或 `ops/`。
+- **不要**把 `group-<ver>.zip` 发到群文件、公开渠道或共享盘——它含真实连接参数。
+- 组员更新：路线 A 下载新 Release，保留旧 `group/config.local.json`；
+  路线 B 向管理员要新 zip，解压到新目录，不要覆盖旧目录。
+
+详细步骤、校验命令、安装期报错见 [`../docs/RELEASES.md`](../docs/RELEASES.md)。
 
 ---
 
@@ -70,7 +117,8 @@ bash install.sh --user <LAB_USER>
 安装器读取 `../group/config.local.json`，校验 `lab_mcp.py`，把工具复制到本机可写目录，
 并生成 `mcp-config.json`。`-Test` / `--test` 可顺手跑一次 `hello`。
 
-更新：`git -C group pull`（或换新 zip）后重跑安装器；旧文件会备份成 `.bak-<时间戳>`。
+更新：路线 A 下载新 Release 并保留 `group/config.local.json`；路线 B 换新
+`group-<ver>.zip`。两种情况都重跑安装器；旧文件会备份成 `.bak-<时间戳>`。
 成员文档见 [`../docs/MCP-ONBOARDING-MANUAL.md`](../docs/MCP-ONBOARDING-MANUAL.md)。
 
 ---

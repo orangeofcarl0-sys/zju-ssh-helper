@@ -11,7 +11,7 @@
 > `zju-ssh-group` 的 `private.md`（clone 到 `group/`，主仓库 gitignore）。
 > 本文件一律使用 `<LAB_HOST>`、`<LAB_USER>`、`<DATA_ROOT>` 等占位符。
 >
-> **最后核对**：2026-11-30（`labd 0.1.0` / `lab-mcp 0.2.0`）。命令若与现场输出不符，
+> **最后核对**：2026-12-01（`labd 0.1.0` / `lab-mcp 0.2.0`）。命令若与现场输出不符，
 > 以现场为准并回改本文件。
 
 ---
@@ -169,16 +169,21 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 
 ### 2.7 发放接入包
 
-成员需要拿到四样东西：
+推荐直接发 `group-<ver>.zip`：一个包内含工具、`group/config.local.json` 和成员文档，
+成员解压后 `cd lab-mcp` 安装即可。走公开 Release 时，工具从 Releases 下载，
+`config.local.json` 单独私下发，由成员放到 `lab-mcp/` 平级的 `group/`。
+
+无论哪条路线，都要另外告知：
 
 | 内容 | 怎么给 | 注意 |
 |---|---|---|
-| 工具 | 公开 Releases，或 `group-<ver>.zip` | 不要从全员可写共享目录运行 |
-| 连接配置 | `group/config.local.json`（或 zip 内置） | 私有；不进群文件、不进公开仓库 |
-| 身份信息 | `<LAB_USER>`、`<LAB_HOST>:2222`、主机指纹前 8 位 | 指纹走第二渠道核对 |
-| 文档 | [`MCP-QUICKSTART.md`](MCP-QUICKSTART.md) / [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md) | 让对方先看 Quickstart |
+| 身份信息 | `<LAB_USER>`、`<LAB_HOST>:2222` | 不是 Windows 账户名 |
+| 主机指纹 | ed25519 指纹前 8 位 | 走第二渠道核对，不要只写在同一条消息里 |
+| 文档入口 | 包内 `docs/` 或公开 `docs/` | 让对方先看 Quickstart |
+| 校验值 | 包的 SHA256 | group zip 的哈希随包一起发 |
 
-发放话术见 §8；打包命令见 §4.1。
+发放话术见 §8；打包命令见 §4.1；两条路线的逐步说明见
+[`RELEASES.md`](RELEASES.md)。
 
 ### 2.8 记录
 
@@ -322,8 +327,11 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 1) 本机生成专用 key（空口令）：
    ssh-keygen -t ed25519 -a 100 -f "$env:USERPROFILE\.ssh\lab_ed25519" -C "$env:USERNAME@$env:COMPUTERNAME"
 2) 把 lab_ed25519.pub 发我，并当面/语音核对 SHA256 前 8 位。私钥永远不发。
-3) 从 GitHub Releases 下载完整包/`lab-mcp-0.2.0.zip`（或我给的 group zip），
-   运行 lab-mcp/install.ps1 -User <你的Linux用户名>，
+3) 拿工具和配置，二选一：
+   A. 我发你 group-<ver>.zip：解压后 cd lab-mcp，运行
+      .\install.ps1 -User <你的Linux用户名>；
+   B. 从 GitHub Releases 下载完整包/lab-mcp-0.2.0.zip，把我单独发的
+      config.local.json 放到与 lab-mcp/ 平级的 group/，再 cd lab-mcp 安装。
    把生成的 mcp-config.json 合并进客户端，重启。
 4) 先跑手册 §5 的两条 SSH 验证，再让 agent 调 lab_workstation。
 

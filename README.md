@@ -38,6 +38,7 @@
 | 你是 | 从这开始 |
 |---|---|
 | 组员，第一次接入 | [`docs/MCP-QUICKSTART.md`](docs/MCP-QUICKSTART.md) → [`docs/MCP-ONBOARDING-MANUAL.md`](docs/MCP-ONBOARDING-MANUAL.md) |
+| 组员，刚拿到包 / 要更新 | [`docs/RELEASES.md`](docs/RELEASES.md) |
 | 组员，日常查字段/排错 | [`docs/MCP-MEMBER-GUIDE.md`](docs/MCP-MEMBER-GUIDE.md) |
 | 管理员，开户/发钥/回收 | [`docs/MCP-ADMIN-RUNBOOK.md`](docs/MCP-ADMIN-RUNBOOK.md) |
 | 管理员，装机/重装 | [`lab/README.md`](lab/README.md) → [`lab/deploy/README.md`](lab/deploy/README.md) |
@@ -49,38 +50,75 @@
 
 ## 组员最短路径
 
-正常使用**不需要 clone 仓库**，从 GitHub Releases 下载即可：
+正常使用**不需要 clone 仓库**。先看管理员给了你什么，二选一：
 
-1. **下载工具**：打开
+| 你手里有 | 走哪条 | 一句话 |
+|---|---|---|
+| `group-<ver>.zip` | **路线 B**（最省事） | 解压 → `cd lab-mcp` → 安装，配置已内置 |
+| 公开 Release 链接 + `config.local.json` | **路线 A** | 解压 → 放 `group/` → `cd lab-mcp` → 安装 |
+
+### 路线 B：管理员发的 group zip
+
+解压后目录已经带好配置，不需要再要 `config.local.json`：
+
+```text
+<解压目录>\
+├─ lab-mcp\
+├─ group\config.local.json      ← 已内置
+├─ docs\
+└─ README.txt
+```
+
+```powershell
+cd <解压目录>\lab-mcp
+.\install.ps1 -User <你的Linux用户名>          # Windows
+```
+
+```bash
+cd <解压目录>/lab-mcp
+bash install.sh --user <你的Linux用户名>       # macOS / Linux
+```
+
+### 路线 A：公开 Release + 管理员单独发的配置
+
+1. 打开
    [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)，
-   按需下载：
-   - **完整包** `zju-ssh-helper-vYYYY.MM.DD.zip`：工具 + 文档；
-   - **只要 MCP**：`lab-mcp-0.2.0.zip`；
-   - **只要客户端**：`zju-ssh-v1.5.1-windows.zip` / `zju-ssh-v1.5.1-macos.zip`。
-2. **拿配置**：向管理员私下要 `group/config.local.json`，放到解压目录的 `group/`；
-   或直接用管理员发的 `group-<ver>.zip`（内置 `lab-mcp/`、`group/config.local.json`、`docs/`）。
-3. **安装**（在 `lab-mcp/` 目录）：
+   下载 `zju-ssh-helper-vYYYY.MM.DD.zip`（工具 + 文档）或 `lab-mcp-0.2.0.zip`
+   （只要 MCP）。
+2. 解压到独立目录，把 `config.local.json` 放到与 `lab-mcp/` **平级**的 `group/`：
+
+   ```text
+   <解压目录>\
+   ├─ lab-mcp\
+   └─ group\config.local.json
+   ```
+
+3. 安装：
 
    ```powershell
-   cd lab-mcp
-   .\install.ps1 -User <你的Linux用户名>      # Windows
+   cd <解压目录>\lab-mcp
+   .\install.ps1 -User <你的Linux用户名>          # Windows
    ```
 
    ```bash
-   cd lab-mcp
+   cd <解压目录>/lab-mcp
    bash install.sh --user <你的Linux用户名>       # macOS / Linux
    ```
 
-安装器会校验 `lab_mcp.py`、复制到本机可写目录、生成 `mcp-config.json`。把它合并进
-MCP 客户端配置后重启；`-Test` / `--test` 可顺手跑一次 `hello`。
+安装器会校验配置与 `lab_mcp.py` 的 SHA256、复制到本机可写目录、生成
+`mcp-config.json`。把它合并进 MCP 客户端配置后**重启客户端**；`-Test` / `--test`
+可顺手跑一次 `hello`（需要先按手册预置 `known_hosts`）。
 
-> `lab-mcp-0.2.0.zip` 解压后没有 `group/`：在 `lab-mcp/` 同级新建 `group/`，
-> 放入 `config.local.json` 即可。完整包和 group zip 已经带好目录结构。
-> 只有开发/贡献者才需要 `git clone`。
+> 两种包的区别：group zip 内置配置、只走私聊；公开包不含配置，需要管理员另发
+> `config.local.json`。只有开发/贡献者才需要 `git clone`。
+>
+> 只要客户端：下载 `zju-ssh-v1.5.1-windows.zip` / `-macos.zip`，解压到专用目录
+> （zip 根目录就是文件），不需要 `group/`。见 [`docs/RELEASES.md`](docs/RELEASES.md) 路线 C。
 
 **配置集中**：工作站地址/端口只存在于 `group/config.local.json`；成员不手抄。
-`group/` 的入口见 [`group.example/README.md`](group.example/README.md)，资产说明见
-[`docs/RELEASES.md`](docs/RELEASES.md)。
+两条路线的逐步操作、校验、更新与安装期排错见
+[`docs/RELEASES.md`](docs/RELEASES.md)；`group/` 的入口见
+[`group.example/README.md`](group.example/README.md)。
 
 完整步骤、期望输出、故障排查：见 [`docs/MCP-ONBOARDING-MANUAL.md`](docs/MCP-ONBOARDING-MANUAL.md)。
 
@@ -111,11 +149,13 @@ zju-ssh-helper/
 ├── group/                       # 私有仓库 zju-ssh-group 的 clone（gitignored）
 ├── docs/                        # 文档
 │   ├── INDEX.md
+│   ├── RELEASES.md              # Release 资产 / group zip / 更新
 │   ├── MCP-QUICKSTART.md / MCP-ONBOARDING-MANUAL.md / MCP-MEMBER-GUIDE.md
 │   ├── MCP-ADMIN-RUNBOOK.md / ONBOARDING-PROMPT.md
 │   ├── MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md / NETWORK-ACCESS-RESEARCH.md
 │   └── P1-STATUS.md
 ├── tools/
+│   ├── build-release.ps1        # GitHub Release 资产
 │   ├── build-lab-mcp.ps1        # 公开工具 zip
 │   ├── build-group.ps1          # 私有组内 zip
 │   ├── public-privacy.ps1       # public 前审计

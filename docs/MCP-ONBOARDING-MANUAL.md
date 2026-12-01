@@ -13,7 +13,7 @@
 > **不想照着做？** 把 [`ONBOARDING-PROMPT.md`](ONBOARDING-PROMPT.md) 里的 prompt
 > 粘给你的 agent，它会按同样的步骤执行并给你验收表。
 >
-> **最后核对**：2026-11-30（`lab-mcp 0.2.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-01（`lab-mcp 0.2.0` / `labd 0.1.0`）。
 
 ---
 
@@ -84,36 +84,41 @@ Test-NetConnection <LAB_HOST> -Port 2222 -InformationLevel Quiet
 
 ### 1.5 拿到工具与连接配置
 
-正常使用**不需要 clone 仓库**：从 GitHub Releases 下载。
+正常使用**不需要 clone 仓库**。按你手里有的东西二选一：
+
+**路线 B：管理员发了 `group-<ver>.zip`**
+
+解压到独立目录（不要放共享盘、网盘同步目录），应看到：
+
+```text
+<解压目录>\
+├─ lab-mcp\
+├─ group\config.local.json      ← 真实连接参数，已内置
+├─ docs\
+└─ README.txt
+```
+
+配置已经带好；按 §2–§5 生成密钥、登记并验证连通性，再到 §6 安装。
+
+**路线 A：从公开 Release 下载**
 
 1. 打开 [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)；
 2. 下载完整包 `zju-ssh-helper-vYYYY.MM.DD.zip`（含 `lab-mcp/` 和 `docs/`），
    或只下载 `lab-mcp-0.2.0.zip`；
-3. 向管理员私下要 `group/config.local.json`，放到解压目录的 `group/`。
+3. 解压到独立目录；
+4. 向管理员私下要 `config.local.json`，放到与 `lab-mcp/` **平级**的 `group/`：
 
-如果你拿到的是管理员发的 `group-<ver>.zip`，解压后已经自带
-`lab-mcp/` 与 `group/config.local.json`，不需要再单独放配置。
-
-安装（Windows，在 `lab-mcp/` 目录）：
-
-```powershell
-cd lab-mcp
-.\install.ps1 -User <LAB_USER>
+```text
+<解压目录>\
+├─ lab-mcp\
+└─ group\config.local.json
 ```
 
-macOS / Linux：
+> 是 `<解压目录>\group\`，不是 `lab-mcp\group\`。放错位置安装器会报
+> `config not found`。
 
-```bash
-cd lab-mcp
-bash install.sh --user <LAB_USER>
-```
-
-安装器会校验 `SHA256SUMS.txt`、把 `lab_mcp.py` 复制到本机可写目录，并生成
-`mcp-config.json`。连接参数来自 `group/config.local.json`，不需要手抄。
-
-> 校验版本：`py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version`
-> 应输出 `{"name": "lab-mcp", "version": "0.2.0"}`。低于 0.2.0 的版本可能仍带硬编码
-> 连接信息，必须换新版。不要从全员可写的共享目录直接运行。
+两条路线的资产清单、下载校验、更新方式和安装期报错见
+[`RELEASES.md`](RELEASES.md)。下一步从 §2 生成密钥开始；安装本身在 §6。
 
 ---
 
@@ -250,15 +255,31 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 
 ## 6. 安装 lab-mcp
 
-标准方式是 Releases/group zip 里的安装器，不要手抄 host/port：
+先确认目录层级——安装器默认读 `lab-mcp/` **上一级**的 `group/`：
+
+```text
+<解压目录>\
+├─ lab-mcp\
+└─ group\config.local.json
+```
+
+Windows：
 
 ```powershell
-cd lab-mcp
+cd <解压目录>\lab-mcp
 .\install.ps1 -User <LAB_USER>
 ```
 
+提示“无法加载文件……禁止运行脚本”时：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -User <LAB_USER>
+```
+
+macOS / Linux：
+
 ```bash
-cd lab-mcp
+cd <解压目录>/lab-mcp
 bash install.sh --user <LAB_USER>
 ```
 
@@ -270,6 +291,15 @@ bash install.sh --user <LAB_USER>
    `${XDG_DATA_HOME:-~/.local/share}/lab-mcp/`）；
 4. 生成 `mcp-config.json`，含 host/port/user/key 路径。
 
+装完先验版本：
+
+```powershell
+py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
+```
+
+应输出 `{"name": "lab-mcp", "version": "0.2.0"}`。低于 0.2.0 的包可能仍带硬编码
+连接信息，必须回 §1.5 换新版。
+
 不要：
 
 - 从 `<DATA_ROOT_WIN>\Public` 或任何全员可写目录直接运行；
@@ -277,7 +307,8 @@ bash install.sh --user <LAB_USER>
 - 把它放在网盘自动同步目录。
 
 `lab_mcp.py` 只用 Python 标准库，不需要 `pip install`。更新时下载新 Release（或换新 zip）
-→ 重跑安装器 → **重启客户端**；旧文件会备份成 `.bak-<时间戳>`。
+→ 重跑安装器 → **重启客户端**；旧文件会备份成 `.bak-<时间戳>`。分发细节和
+安装期报错见 [`RELEASES.md`](RELEASES.md)。
 
 ---
 
