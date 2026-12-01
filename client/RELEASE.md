@@ -1,7 +1,7 @@
 # 发布流程（RELEASE）
 
 客户端在单仓库 `zju-ssh-helper` 的 `client/` 内，**不再同步公开镜像**：
-`orangeofcarl0-sys/zju-ssh` 已归档，历史 Release 仍可下载；后续版本只随组内仓库/zip 分发。
+`orangeofcarl0-sys/zju-ssh` 已删除，不再提供历史 Release；后续版本只随组内仓库/zip 分发。
 
 发布受**三道门**约束，全部通过才能打包分发。规则正则以
 [`release/release-gate.ps1`](release/release-gate.ps1) 为唯一事实源，本文只描述、不复制。
@@ -81,9 +81,12 @@ MCP 工具在仓库根 `lab-mcp/`，与客户端分开分发；见
 
 ## 公开仓库与回滚
 
-- `orangeofcarl0-sys/zju-ssh` 已归档，**不再推送**；不要手动 `git push` 到它。
-- 本仓库未来计划 public；只有 `group/` 是私有的（已 gitignore）。
-- 改可见性之前先跑 `tools/public-privacy.ps1`，blocker 必须清零。
+- `orangeofcarl0-sys/zju-ssh` 已删除，**不再推送**；不要手动 `git push` 到它。
+- 本仓库当前 private；公开前审计（文本 / 截图 / Git 历史）已完成，CI 的
+  `public-privacy` 也已改为阻断。改可见性前只需：
+  1. 重跑 `release-gate.ps1` 与 `tools/public-privacy.ps1`；
+  2. 在 GitHub 设置里改可见性。
+- 只有 `group/` 是私有的（已 gitignore）。
 - 发布包有问题时：撤回 zip、在组内公告，修复后升 patch 版本重发；不要覆盖同名 zip
   而不改哈希。
 

@@ -214,7 +214,7 @@ if ($SkipSmoke) {
 Section '人工确认清单（发布者逐条心证，脚本无法代查）'
 Write-Host '         1. 全库无真实姓名/学号/工号/宿舍房间号/群号/内部文档截图' -ForegroundColor Yellow
 Write-Host '         2. 单仓库：public 前先跑 tools/public-privacy.ps1，blocker 清零；group/ 不入库' -ForegroundColor Yellow
-Write-Host '         3. 只向 zju-ssh-helper 推送；归档的 zju-ssh 不再推送，也不要 --mirror' -ForegroundColor Yellow
+Write-Host '         3. 只向 zju-ssh-helper 推送；已删除的 zju-ssh 不再推送，也不要 --mirror' -ForegroundColor Yellow
 Write-Host '         4. 组内验收：两平台包解压可用 + 校内外实测 ssh zju + CI 全绿' -ForegroundColor Yellow
 
 Write-Host ''

@@ -43,7 +43,7 @@ macOS/Linux 提供 CLI。
 ## 获取方式（单仓库 / 组内 zip）
 
 本客户端随 `zju-ssh-helper` 单仓库分发。旧的公开镜像 `orangeofcarl0-sys/zju-ssh`
-已归档：历史 Release 仍可下载，但后续版本只走仓库或管理员发的 zip，不再更新公开 Releases。
+已删除，不再提供历史 Release；后续版本只走仓库或管理员发的 zip。
 
 | 文件 | 平台 | 内容 |
 |---|---|---|

@@ -1,4 +1,4 @@
-# P1 状态快照（2026-11-30）
+# P1 状态快照（2026-12-01）
 
 > **这是什么**：工作站编排层 P1 的**状态快照**与实测记录，不是长期操作手册。
 > 长期事实见 [`../lab/README.md`](../lab/README.md)、[`../lab/deploy/README.md`](../lab/deploy/README.md)、
@@ -58,9 +58,11 @@
   必填，代码里不再有真实地址/账户/密钥路径。
 - 私有信息收进 `group/`（gitignore）：真实 host/port、精确 denylist、运维记录；
   仓库只提交 `group.example/` 模板。
-- 公开镜像 `zju-ssh` 归档；本仓库未来计划 public。public 前用
-  `tools/public-privacy.ps1` 审计；真机运维记录在私有 `group/ops/`，不再入库。
-- 当前审计：0 blockers（2026-11-30）。
+- 公开镜像 `zju-ssh` 已删除，不再提供历史 Release；本仓库当前 private。
+- 公开前审计：工作树文本 **0 blockers**、截图已移除、全部 Git 历史无私有值
+  （2026-12-01）；真机运维记录在私有 `group/ops/`，不再入库。
+- CI 的 `public-privacy` 已改为阻断；公开前最后重跑
+  `tools/public-privacy.ps1` 与 `client/release/release-gate.ps1`。
 
 ---
 

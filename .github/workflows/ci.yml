@@ -60,12 +60,11 @@ jobs:
 
   public-privacy:
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: public 前隐私审计（不阻塞；输出剩余 blocker）
+      - name: public 前隐私审计（blocker 即失败）
         shell: powershell
-        run: .\tools\public-privacy.ps1 -WarnOnly
+        run: .\tools\public-privacy.ps1
 
   doc-lint:
     runs-on: windows-latest

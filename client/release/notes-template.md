@@ -1,7 +1,7 @@
 ## zju-ssh vX.Y.Z（组内发布）
 
-> 本版本随 `zju-ssh-helper` 单仓库 / 组内 zip 分发；公开镜像 `zju-ssh` 已归档，
-> 不再更新 Releases。完整说明见本目录 `README.md`。
+> 本版本随 `zju-ssh-helper` 单仓库 / 组内 zip 分发；公开镜像 `zju-ssh` 已删除，
+> 不再提供历史 Release。完整说明见本目录 `README.md`。
 
 ### 文件
 

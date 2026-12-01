@@ -1,8 +1,8 @@
 #!/bin/sh
 # pre-push gate — this project is a single repo.
 #
-#   1. zju-ssh-helper (current private, planned public) -> allow.
-#   2. zju-ssh (the old public mirror) -> refuse; it is archived.
+#   1. zju-ssh-helper (current private; public audit complete) -> allow.
+#   2. zju-ssh (the old public mirror) -> refuse; it was deleted.
 #   3. any other remote -> refuse. Making the repo public is a deliberate
 #      action: run tools/public-privacy.ps1 first, then change visibility on
 #      GitHub. There is no second repo to push to.
@@ -25,7 +25,7 @@ esac
 
 case "$url" in
     *zju-ssh*)
-        block "refusing to push to the archived public mirror ($url)."
+        block "refusing to push to the deleted public mirror ($url)."
         ;;
 esac
 

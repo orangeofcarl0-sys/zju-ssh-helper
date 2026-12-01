@@ -15,4 +15,4 @@ if ($LASTEXITCODE -ne 0) { throw 'git config core.hooksPath 失败' }
 
 $set = (& git -C $root config --get core.hooksPath).Trim()
 Write-Host ("[i] core.hooksPath = " + $set)
-Write-Host '[i] pre-push 只允许 zju-ssh-helper；归档的 zju-ssh 和任何未知远端都会被拒绝'
+Write-Host '[i] pre-push 只允许 zju-ssh-helper；已删除的 zju-ssh 和任何未知远端都会被拒绝'

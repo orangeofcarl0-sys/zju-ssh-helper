@@ -258,6 +258,9 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 审计范围是跟踪文件 + 未跟踪但未忽略的文件；`group/` 天然不在其中。
 精确规则来自 `group/privacy.local.json`；该文件本身就是私有值，不要复制到主仓库。
 
+> `public-privacy.ps1` **只扫文本**：截图和 Git 历史是盲区。改可见性前另做
+> 图片检查与历史审计（`git log -S` / 路径审计），并跑 `release-gate.ps1`。
+
 ### 4.3 版本与校验
 
 - `lab-mcp` 版本以 `lab-mcp/lab_mcp.py` 的 `SERVER_INFO` 为准；

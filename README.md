@@ -1,7 +1,9 @@
 # zju-ssh-helper
 
 > 课题组工作站的**一套工具**：SSH 客户端 + `lab-mcp` + 站侧编排层 + 接入文档。
-> **单仓库**（`client/` / `lab-mcp/` / `lab/` / `docs/`），当前 private，**未来计划 public**；
+> **单仓库**（`client/` / `lab-mcp/` / `lab/` / `docs/`），当前 private；
+> 公开前内容审计已完成（文本/截图/历史），CI 隐私门已改为阻断；
+> 可见性变更前只需重跑审计与客户端门禁。
 > 真实主机、账户、路径只放在独立私有仓库 `orangeofcarl0-sys/zju-ssh-group`
 > （clone 到 `group/`，主仓库 gitignore）。
 
@@ -130,9 +132,12 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
 
 ---
 
-## 公开计划与隐私边界
+## 公开状态与隐私边界
 
-- 本仓库当前是 **private**，未来计划 public。
+- 本仓库当前是 **private**；公开前审计已完成：
+  - 工作树文本：`tools/public-privacy.ps1` **0 blockers**；
+  - 截图：旧 `docs/images/onboarding/` 已移除，文档不再包含真实账号/地址/路径；
+  - Git 历史：全部提交无私有值、无 `docs/ops`、无泄露截图；作者邮箱为 GitHub noreply。
 - **私有值不在主仓库**：真实 IP、机器名、内部账户、主机指纹、运维记录在独立私有仓库
   `orangeofcarl0-sys/zju-ssh-group`；主仓库只把它的 clone 放在 gitignored 的 `group/`。
 - `tools/public-privacy.ps1` 扫描**跟踪文件 + 未跟踪但未忽略的文件**，用通用规则 +
@@ -143,9 +148,10 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
   .\tools\public-privacy.ps1 -WarnOnly  # 只报告
   ```
 
-- 当前**工作树文本**审计 **0 blockers**；改可见性前还要确认截图与 Git 历史
-  （文本审计扫不到图片，也不扫历史提交）。
-- 旧的公开镜像 `orangeofcarl0-sys/zju-ssh` 已归档：历史 Release 仍可下载，
+- 公开前审计已完成；CI 的 `public-privacy` 也已是阻断项。改可见性前只需：
+  1. 重跑 `public-privacy.ps1` 与 `client/release/release-gate.ps1`；
+  2. 在 GitHub 设置里改可见性。
+- 旧的公开镜像 `orangeofcarl0-sys/zju-ssh` 已删除，不再提供历史 Release；
   后续版本只随本仓库/组内 zip。
 
 ---
@@ -153,7 +159,7 @@ Get-ScheduledTask LAB-Executor, LAB-ClashSSHGuard | Select-Object TaskName, Stat
 ## 推送门禁
 
 - **一次性启用**：`powershell -File tools\install-hooks.ps1`（设置 `core.hooksPath=.githooks`）。
-- `.githooks/pre-push`：只允许 `zju-ssh-helper`；归档的 `zju-ssh` 和任何未知远端都会被拒绝。
+- `.githooks/pre-push`：只允许 `zju-ssh-helper`；已删除的 `zju-ssh` 和任何未知远端都会被拒绝。
 - 公开可见性变更不是 `git push` 能完成的事；先跑 `public-privacy.ps1`，再在 GitHub 设置里改。
 
 ---
