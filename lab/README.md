@@ -117,9 +117,9 @@ python3 bin/labd-client --call job.list '{"limit":5}'
 注意：
 
 - 临时 labd 没有执行器，作业会停在 `queued`；这只验证提交/策略/队列。
-- 客户端 uid 必须是 `admin_uid` 或 `labusers` 成员，否则 `hello` 返回「未知 uid」；
-  开发时把 `config.example.json` 的 `admin_uid` 改成当前 uid，或把当前用户加入
-  `labusers`。
+- 客户端 uid 必须是 `admin_uid`，或是 `labusers` / `labmembers` 组成员，否则
+  `hello` 返回「未知 uid」；开发时把 `config.example.json` 的 `admin_uid` 改成当前
+  uid，或把当前用户加入 `labmembers`（无 sudo）。
 - `LABD_SOCKET` 必须指向临时 socket；默认是生产路径 `/run/labd/labd.sock`。
 
 生产环境的执行器自测：

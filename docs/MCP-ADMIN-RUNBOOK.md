@@ -60,11 +60,16 @@ sudo -l -U <LAB_USER> 2>/dev/null || true   # 账户还不存在时会报错，�
 如果打算把成员加入现有的 `labusers` 组，先确认该组没有 sudo 权限；
 否则用不含 sudo 的专用组。
 
-建账户（`<GROUP>` 用不含 sudo 的组；没有就新建一个专用组）：
+> `labd` 把 `labusers` 和 `labmembers` 的成员都识别为普通用户。现场若
+> `labusers` 带 `NOPASSWD`（历史部署可能如此），新成员用 `labmembers`；
+> 换成其他组名需要同步改 `lab/labd/auth.py`，否则 `hello` 会报「未知 uid」。
+
+建账户（`<GROUP>` 用不含 sudo 的组，例如 `labmembers`；没有就新建一个专用组）：
 
 ```bash
 sudo groupadd <GROUP> 2>/dev/null || true
-sudo useradd -m -s /bin/bash -g <GROUP> <LAB_USER>
+sudo useradd -m -s /bin/bash -U <LAB_USER>
+sudo usermod -aG <GROUP> <LAB_USER>
 ```
 
 `useradd` 默认不会给可用密码；成员只用 key。**不要急着 `passwd -l`**：

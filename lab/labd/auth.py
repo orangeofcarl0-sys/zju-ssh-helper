@@ -32,10 +32,18 @@ def peer_pid(sock: socket.socket) -> int:
 
 
 def labusers_members() -> set[str]:
-    try:
-        return set(grp.getgrnam("labusers").gr_mem)
-    except KeyError:
-        return set()
+    """Accounts recognized as lab members.
+
+    `labusers` is the historical group; `labmembers` exists for accounts that
+    must not inherit labusers' sudoers rule.  Both are additive.
+    """
+    names: set[str] = set()
+    for group in ("labusers", "labmembers"):
+        try:
+            names.update(grp.getgrnam(group).gr_mem)
+        except KeyError:
+            pass
+    return names
 
 
 _sync_lock = threading.Lock()
@@ -47,7 +55,7 @@ def sync_users(db: Database, admin_uid: int = 1000, executor_name: str = "labexe
     Roles:
       - admin_uid -> admin
       - executor_name -> executor
-      - members of labusers -> user
+      - members of labusers/labmembers -> user
     """
     with _sync_lock:
         members = labusers_members()
