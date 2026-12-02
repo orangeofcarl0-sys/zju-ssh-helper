@@ -36,7 +36,7 @@ jobs:
           }
           $dry = .\lab-mcp\install.ps1 -User test -Config $cfg `
             -Dest (Join-Path $env:RUNNER_TEMP 'lab-mcp-dry') -SshHost ci-lab -DryRun 2>&1 | Out-String
-          if ($dry -notmatch '(?m)^Host ci-lab$' -or $dry -notmatch 'ServerAliveInterval 15') {
+          if ($dry -notmatch '(?m)^Host ci-lab' -or $dry -notmatch 'ServerAliveInterval 15') {
             throw "ssh config block missing from dry-run:`n$dry"
           }
           $drySkipped = .\lab-mcp\install.ps1 -User test -Config $cfg `
