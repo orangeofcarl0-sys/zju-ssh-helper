@@ -13,7 +13,7 @@
 > **不想照着做？** 把 [`ONBOARDING-PROMPT.md`](ONBOARDING-PROMPT.md) 里的 prompt
 > 粘给你的 agent，它会按同样的步骤执行并给你验收表。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.4.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.5.0` / `labd 0.1.0`）。
 
 ---
 
@@ -37,7 +37,8 @@
 1. **私钥永远不离开你的电脑**；MCP 配置里只写它的**路径**。
 2. 你连的是 **2222**（WSL sshd），不是 22（Windows sshd）。
 3. 作业在 **Windows** 侧由 `labrunner` 执行，所以作业路径写 **Windows 路径**。
-4. 默认只调用 7 个受控工具；开启 `lab_ssh` 后 agent 才能在你的 Linux 账户执行任意命令。
+4. 默认有 9 个工具，其中 `lab_ssh`/`lab_shell` 可直接在你的 Linux 账户执行命令；
+   需要收紧时设 `LAB_DISABLE_SSH=1`，只保留 7 个 labd 工具。
 
 | 工具 | 作用 | 什么时候用 |
 |---|---|---|
@@ -47,7 +48,8 @@
 | `lab_exec` | 同步跑一条短 Python，直接回输出 | 看目录、读文件、几十秒内的小脚本 |
 | `lab_usage` | 用量与磁盘 | 偶尔看，`scan=true` 很慢 |
 | `lab_put` / `lab_get` | 工作区内小文件读写（≤8MB） | 传脚本/配置/小结果 |
-| `lab_ssh` | 一次性原生命令 | **默认关闭**；需要 `LAB_ALLOW_SSH=1` |
+| `lab_ssh` | 一次性原生命令 | **默认开启**；`LAB_DISABLE_SSH=1` 可关 |
+| `lab_shell` | tmux 持久会话 | 交互式命令、REPL、断线后继续跑 |
 
 ---
 
@@ -107,7 +109,7 @@ Test-NetConnection <LAB_HOST> -Port 2222 -InformationLevel Quiet
 
 1. 打开 [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)；
 2. 下载完整包 `zju-ssh-helper-vYYYY.MM.DD.zip`（含 `lab-mcp/` 和 `docs/`），
-   或只下载 `lab-mcp-0.4.0.zip`；
+   或只下载 `lab-mcp-0.5.0.zip`；
 3. 解压到独立目录；
 4. 向管理员私下要 `config.local.json`，放到与 `lab-mcp/` **平级**的 `group/`：
 
@@ -294,7 +296,10 @@ bash install.sh --user <LAB_USER>
    `${XDG_DATA_HOME:-~/.local/share}/lab-mcp/`）；
 4. 生成 `mcp-config.json`，含 host/port/user/key 路径；配置里有 `workspace_root`
    时还会派生 `LAB_WORKSPACE`（个人工作区）。没有 `workspace_root` 时可用
-   `-Workspace` / `--workspace` 显式指定。
+   `-Workspace` / `--workspace` 显式指定；
+5. 在 `~/.ssh/config` 写一个 `Host lab` 块（`-SshHost` 改名，
+   `-NoSshConfig` 跳过），之后可直接 `ssh lab`、`scp`、`rsync`。
+   已有未托管的同名 Host 会中止，不会覆盖你的配置。
 
 装完先验版本：
 
@@ -302,7 +307,7 @@ bash install.sh --user <LAB_USER>
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
 ```
 
-应输出 `{"name": "lab-mcp", "version": "0.4.0"}`。低于 0.4.0 的包没有 lab_exec/lab_put/lab_get，
+应输出 `{"name": "lab-mcp", "version": "0.5.0"}`。低于 0.5.0 的包没有 lab_shell/直连默认，
 建议回 §1.5 换新版。
 
 不要：
@@ -338,7 +343,7 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
   ConvertFrom-Json | ForEach-Object { $_.result.tools.name }
 ```
 
-期望七行（开启 `LAB_ALLOW_SSH=1` 后第八行是 `lab_ssh`）：
+期望九行（设了 `LAB_DISABLE_SSH=1` 时只有前七个）：
 
 ```text
 lab_workstation
@@ -348,6 +353,8 @@ lab_usage
 lab_exec
 lab_put
 lab_get
+lab_ssh
+lab_shell
 ```
 
 再验证一次真实调用：
@@ -383,7 +390,7 @@ lab_get
 - **合并**进已有配置，不要整文件覆盖；
 - `command` / `args` 用安装器打印的值；
 - `env` 里安装器写出的变量原样复制（通常是 6 个，没有 `LAB_WORKSPACE` 时 5 个）；
-  `LAB_ALLOW_SSH` / `LAB_PYTHON` / `LAB_XFER_MB` 按需手动加；
+  `LAB_DISABLE_SSH` / `LAB_PYTHON` / `LAB_XFER_MB` 按需手动加；
 - `LAB_KEY` 是**路径**，不是私钥内容；
 - JSON 里反斜杠写两个（`\\`），TOML 里用单引号字面量或正斜杠；
 - 改完**重启客户端**。
@@ -451,6 +458,12 @@ Codex 桌面版也可以图形化添加：`Ctrl+,` → 搜 `MCP` → **MCP 服�
 
 期望：`lab_put` 返回字节数，`lab_get` 返回 `text: "hello"`。
 
+再试一次交互会话：
+
+> 用 `lab_shell` 开一个会话，发送 `echo shell-ok`，读输出，然后关闭。
+
+期望：`read` 的文本里有 `shell-ok`，`close` 返回 `closed: true`。
+
 作业字段速查：
 
 | 字段 | 说明 | 注意 |
@@ -509,7 +522,7 @@ Block 规则。工作站有 `LAB-ClashSSHGuard` 自动处理；复发时让管�
 
 1. 先跑 §7 本地自测；
 2. 自测过了但没有：配置语法/路径错，或没重启客户端；
-3. Codex 报 `timed out awaiting tools/list` → 版本低于 0.3.0（当前应使用 0.4.0）。
+3. Codex 报 `timed out awaiting tools/list` → 版本低于 0.3.0（当前应使用 0.5.0）。
 
 ### F6 作业立刻 failed
 
@@ -534,9 +547,11 @@ Block 规则。工作站有 `LAB-ClashSSHGuard` 自动处理；复发时让管�
 能力边界：
 
 - MCP 不能 sudo、不能恢复误删；
-- 文件只能读写个人工作区内 ≤8MB 的小文件（`lab_put`/`lab_get`）；大文件/目录同步找管理员；
+- 文件只能读写个人工作区内 ≤8MB 的小文件（`lab_put`/`lab_get`）；大文件用
+  `ssh lab` + `rsync`/`tar`，或 SSHFS 挂载；
 - 作业跑在 Windows 的 `labrunner` 下，不是你的 WSL 用户；
-- `lab_ssh` 默认关闭；开启后等价于把 Linux shell 交给模型，不要长期开启；
+- `lab_ssh`/`lab_shell` 默认开启，等价于把 Linux shell 交给模型；
+  不需要时设 `LAB_DISABLE_SSH=1`；
 - MATLAB 走 `labctl run matlab`。
 
 ---
@@ -567,6 +582,12 @@ cd lab-mcp
 # 6 冒烟（对 agent 说）
 #    用 lab_exec 跑 print(12345)
 #    用 lab_put 写 hello.txt，再用 lab_get 读回
+#    用 lab_shell 开会话、echo shell-ok、读输出、关闭
+
+# 7 直连（安装器已写 Host lab）
+ssh lab "hostname; pwd"
+# Windows 文件夹：scp -r .\proj lab:"/mnt/d/<DATA_ROOT>/<LAB_USER>/"
+# macOS/Linux：rsync -av ./proj/ lab:"/mnt/d/<DATA_ROOT>/<LAB_USER>/proj/"
 ```
 
 配好之后，日常只需要对 agent 说一句：

@@ -14,7 +14,7 @@
 | 路径 | 是什么 | 谁用 |
 |---|---|---|
 | **`client/`** | `zju-ssh`：把「任何网络下 `ssh 浙大工作站`」变成一条命令（zju-connect / aTrust 隧道 + SSH 配置） | 组员 / 公开用户 |
-| **`lab-mcp/`** | 公开 MCP 工具：`lab_workstation` / `lab_plan` / `lab_job` / `lab_exec` / `lab_usage` / `lab_put` / `lab_get`（可选 `lab_ssh`）；纯环境变量，无隐私 | 组员的 agent |
+| **`lab-mcp/`** | 公开 MCP 工具：`lab_workstation` / `lab_plan` / `lab_job` / `lab_exec` / `lab_usage` / `lab_put` / `lab_get` / `lab_ssh` / `lab_shell`；纯环境变量，无隐私 | 组员的 agent |
 | **`lab/`** | 站侧：`labd` 队列、Windows 执行器、部署脚本、单测 | 工作站管理员 |
 | **`docs/`** | 接入手册、prompt、身份协定、网络调研、状态快照 | 组员 / 管理员 |
 | **`group.example/`** | 私有 `zju-ssh-group` 仓库的模板/入口 | 管理员 |
@@ -83,7 +83,7 @@ bash install.sh --user <你的Linux用户名>       # macOS / Linux
 
 1. 打开
    [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)，
-   下载 `zju-ssh-helper-vYYYY.MM.DD.zip`（工具 + 文档）或 `lab-mcp-0.4.0.zip`
+   下载 `zju-ssh-helper-vYYYY.MM.DD.zip`（工具 + 文档）或 `lab-mcp-0.5.0.zip`
    （只要 MCP）。
 2. 解压到独立目录，把 `config.local.json` 放到与 `lab-mcp/` **平级**的 `group/`：
 
@@ -252,4 +252,4 @@ bash lab/deploy/install-wsl.sh --dry-run --admin-user <你>   # 安装前先看�
 
 ---
 
-*当前客户端版本 v1.5.1 · 工作站 labd 0.1.0 · lab-mcp 0.4.0*
+*当前客户端版本 v1.5.1 · 工作站 labd 0.1.0 · lab-mcp 0.5.0*

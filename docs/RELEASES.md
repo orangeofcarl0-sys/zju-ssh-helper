@@ -13,29 +13,28 @@
 | 包名（示例） | 来源 | 里面是什么 | 还需要什么 |
 |---|---|---|---|
 | `zju-ssh-helper-v2026.12.02.zip` | 公开 Release | 完整源码快照：`client/` `lab-mcp/` `lab/` `docs/` `tools/` `group.example/` | `config.local.json` |
-| `lab-mcp-0.4.0.zip` | 公开 Release | 只有 `lab-mcp/`（工具 + 安装器 + 测试） | `config.local.json` |
+| `lab-mcp-0.5.0.zip` | 公开 Release | 只有 `lab-mcp/`（工具 + 安装器 + 测试） | `config.local.json` |
 | `zju-ssh-v1.5.1-windows.zip` | 公开 Release | Windows 客户端（GUI + CLI） | 不需要 |
 | `zju-ssh-v1.5.1-macos.zip` | 公开 Release | macOS / Linux 客户端（CLI） | 不需要 |
-| `group-0.4.0.zip` | **管理员私发** | `lab-mcp/` + `group/config.local.json` + `docs/` + `README.txt` | 不需要 |
+| `group-0.5.0.zip` | **管理员私发** | `lab-mcp/` + `group/config.local.json` + `docs/` + `README.txt` | 不需要 |
 | `config.local.json` | **管理员私发** | 三个连接字段：`lab_host` / `lab_port` / `remote_client`；可选 `workspace_root` | — |
 | `SHA256SUMS.txt` | 公开 Release | 四个公开 zip 的 SHA256 | — |
 
 三个版本号不要混：
 
 - `v2026.12.02` 是**发布批次日期**，每次发版递增；
-- `v1.5.1` 是客户端版本，`0.4.0` 是 `lab-mcp` 版本，`0.1.0` 是站侧 `labd` 版本；
+- `v1.5.1` 是客户端版本，`0.5.0` 是 `lab-mcp` 版本，`0.1.0` 是站侧 `labd` 版本；
 - `releases/latest` 永远指向最新批次，不用记日期。
 
-`group-<ver>.zip` 里的 `<ver>` 是 **lab-mcp 版本**（当前 `0.4.0`），不是日期。
+`group-<ver>.zip` 里的 `<ver>` 是 **lab-mcp 版本**（当前 `0.5.0`），不是日期。
 安装器至少需要 `group/config.local.json` 里的三个连接字段；可选
 `workspace_root` 用来派生个人工作区。
 
-> **0.4.0 的工具变化**：新增 `lab_exec`（同步短 Python 作业）、
-> `lab_put`/`lab_get`（个人工作区 ≤8MB 小文件）、可选 `lab_ssh`
-> （默认关闭，需 `LAB_ALLOW_SSH=1`）。连接配置不用改；重跑安装器、
-> 重启客户端即可。`lab_exec` 的 `code` 模式需要站侧 `labd` 提供
-> `status.python_base`；旧 `labd` 请在成员配置里设
-> `LAB_PYTHON=<PYTHON_BASE>`，或升级站侧。
+> **0.5.0 的工具变化**：`lab_ssh` 改为默认开启，新增 `lab_shell`（tmux 持久会话）；
+> 安装器会写 `~/.ssh/config` 的 `Host lab`。连接配置不用改；重跑安装器、
+> 重启客户端即可。要回到纯 labd 模式，在 MCP env 里设 `LAB_DISABLE_SSH=1`。
+> `lab_exec` 的 `code` 模式需要站侧 `labd` 提供 `status.python_base`；旧 `labd`
+> 请在成员配置里设 `LAB_PYTHON=<PYTHON_BASE>`，或升级站侧。
 
 ---
 
@@ -246,14 +245,14 @@ JSON 里的反斜杠写两个。完整模板见
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.4.0"}
+# {"name": "lab-mcp", "version": "0.5.0"}
 ```
 
 ```bash
 python3 "${XDG_DATA_HOME:-$HOME/.local/share}/lab-mcp/lab_mcp.py" --version
 ```
 
-低于 `0.4.0` 说明用的是旧包，回 §2.1 重新下载。
+低于 `0.5.0` 说明用的是旧包，回 §2.1 重新下载。
 
 ---
 
@@ -261,8 +260,8 @@ python3 "${XDG_DATA_HOME:-$HOME/.local/share}/lab-mcp/lab_mcp.py" --version
 
 ### 3.1 你会收到什么
 
-管理员通过私聊/私有存储发来一个 `group-0.4.0.zip`（版本号随 `lab-mcp` 变），
-可能同时给一个 SHA256 值或 `group-0.4.0.zip.sha256` 文件。
+管理员通过私聊/私有存储发来一个 `group-0.5.0.zip`（版本号随 `lab-mcp` 变），
+可能同时给一个 SHA256 值或 `group-0.5.0.zip.sha256` 文件。
 
 这个包**已经内置真实连接配置**，所以：
 
@@ -273,7 +272,7 @@ python3 "${XDG_DATA_HOME:-$HOME/.local/share}/lab-mcp/lab_mcp.py" --version
 ### 3.2 解压后的目录
 
 解压到独立目录：Windows 用资源管理器或 `Expand-Archive`；macOS / Linux 用
-`unzip group-0.4.0.zip -d <目录>`。应看到：
+`unzip group-0.5.0.zip -d <目录>`。应看到：
 
 ```text
 <解压目录>\
@@ -309,11 +308,11 @@ python3 "${XDG_DATA_HOME:-$HOME/.local/share}/lab-mcp/lab_mcp.py" --version
 ### 3.3 校验
 
 ```powershell
-Get-FileHash .\group-0.4.0.zip -Algorithm SHA256
+Get-FileHash .\group-0.5.0.zip -Algorithm SHA256
 ```
 
 ```bash
-shasum -a 256 group-0.4.0.zip
+shasum -a 256 group-0.5.0.zip
 ```
 
 与管理员给的哈希比对。对不上就停下来重新要一份，不要解压使用。
@@ -401,7 +400,10 @@ bash zju-ssh.sh
    有 `workspace_root` 时派生 `LAB_WORKSPACE` 并校验为 Windows 绝对路径；
 2. 用 `SHA256SUMS.txt` 校验 `lab_mcp.py`；
 3. 复制工具到本机可写目录（覆盖前先备份）；
-4. 生成 `mcp-config.json`，打印出来供你合并。
+4. 生成 `mcp-config.json`，打印出来供你合并；
+5. 在 `~/.ssh/config` 写入/更新 `Host lab` 托管块（`-SshHost` / `--ssh-host`
+   可改名，`-NoSshConfig` / `--no-ssh-config` 可跳过）；已有未托管的同名
+   Host 会中止，不会覆盖。
 
 安装器**不会**做：
 
@@ -517,7 +519,7 @@ zip 丢了执行位。改用 `bash install.sh --user <LAB_USER>`，或
 
 ### F8 客户端里看不到 `lab` 工具
 
-1. 先跑 `py -3 <安装路径>\lab_mcp.py --version`，确认 ≥ `0.4.0`；
+1. 先跑 `py -3 <安装路径>\lab_mcp.py --version`，确认 ≥ `0.5.0`；
 2. 确认 `mcp-config.json` 的 `args` 指向真实存在的文件，`env` 里有
    `LAB_WORKSPACE`（如果配置了工作区）；
 3. 确认改的是客户端实际读取的那个配置文件；
@@ -537,7 +539,7 @@ macOS/Linux 确认 `python3 --version` 可用。
 
 ### F11 `job.cwd 缺失，且未配置 LAB_WORKSPACE`
 
-MCP 0.4.0 的本地保护：没有工作区时不会替你猜路径。二选一：
+MCP 0.5.0 的本地保护：没有工作区时不会替你猜路径。二选一：
 
 1. 重跑安装器，让配置里的 `workspace_root` 派生 `LAB_WORKSPACE`；
 2. 提交时显式传 `job.cwd`（工作站 Windows 绝对路径）。
@@ -588,7 +590,7 @@ gh release create v2026.12.02 `
 ```powershell
 # 需要 group/config.local.json 已存在且填了真实值
 .\tools\build-group.ps1
-# 产物：dist\group-0.4.0.zip + dist\group-0.4.0.zip.sha256
+# 产物：dist\group-0.5.0.zip + dist\group-0.5.0.zip.sha256
 ```
 
 发送时：

@@ -8,12 +8,15 @@
 #   .\install.ps1 -User <linux-user> -Workspace "<DATA_ROOT_WIN>\<user>"
 #   .\install.ps1 -User <linux-user> -Config <path> -Key <path> -Test
 #   .\install.ps1 -User <linux-user> -Dest <dir> -DryRun
+#   .\install.ps1 -User <linux-user> -SshHost lab2 -NoSshConfig
 param(
     [Parameter(Mandatory = $true)][string]$User,
     [string]$Key = "",
     [string]$Config = "",
     [string]$Dest = "",
     [string]$Workspace = "",
+    [string]$SshHost = "lab",
+    [switch]$NoSshConfig,
     [switch]$Test,
     [switch]$DryRun
 )
@@ -28,12 +31,17 @@ if (-not $Dest) {
     else { $Dest = Join-Path $env:USERPROFILE 'AppData\Local\lab-mcp' }
 }
 if ($Key -like '~*') { $Key = Join-Path $env:USERPROFILE $Key.Substring(1).TrimStart('\', '/') }
+if ($Key) { $Key = [System.IO.Path]::GetFullPath($Key) }
 
 function Stop-Install([string]$Message) { throw $Message }
 
 $User = $User.Trim()
 if (-not $User -or $User -match '[\s@]' -or $User -notmatch '^[A-Za-z0-9._-]+$') {
     Stop-Install '-User must be your Linux username (letters, digits, dot, underscore or hyphen).'
+}
+$SshHost = $SshHost.Trim()
+if (-not $SshHost -or $SshHost -notmatch '^[A-Za-z0-9._-]+$') {
+    Stop-Install '-SshHost must be a simple alias (letters, digits, dot, underscore or hyphen).'
 }
 
 if (-not (Test-Path -LiteralPath $Config)) {
@@ -72,8 +80,9 @@ if ($Workspace) {
     if ($Workspace -notmatch '^[A-Za-z]:[\\/]' -and $Workspace -notmatch '^\\\\') {
         Stop-Install ("workspace must be a Windows absolute path: {0}" -f $Workspace)
     }
-    if ($Workspace -notmatch '^[A-Za-z]:[\\/]$') {
-        $Workspace = $Workspace.TrimEnd('\', '/')
+    $Workspace = $Workspace.Replace('/', '\')
+    if ($Workspace -notmatch '^[A-Za-z]:\\$') {
+        $Workspace = $Workspace.TrimEnd('\')
     }
 }
 
@@ -120,6 +129,55 @@ $mcp = [ordered]@{
 }
 $json = $mcp | ConvertTo-Json -Depth 10
 
+function Get-LabSshConfigBlock {
+    $identity = $Key.Replace('\', '/')
+    if ($identity -match '\s') { $identity = '"' + $identity + '"' }
+    @"
+# >>> lab-mcp managed >>>
+Host $SshHost
+    HostName $labHost
+    Port $labPort
+    User $User
+    IdentityFile $identity
+    IdentitiesOnly yes
+    ServerAliveInterval 15
+    ServerAliveCountMax 3
+# <<< lab-mcp managed <<<
+"@
+}
+
+function Write-LabSshConfig {
+    param([switch]$WhatIfOnly, [switch]$CheckOnly)
+    $sshDir = Join-Path $env:USERPROFILE '.ssh'
+    $sshConfig = Join-Path $sshDir 'config'
+    $block = Get-LabSshConfigBlock
+    $existing = ''
+    if (Test-Path -LiteralPath $sshConfig) {
+        $existing = [System.IO.File]::ReadAllText($sshConfig)
+    }
+    $pattern = '(?s)# >>> lab-mcp managed >>>.*?# <<< lab-mcp managed <<<\r?\n?'
+    $rest = [regex]::Replace($existing, $pattern, '')
+    if ($rest -match ('(?mi)^\s*Host\s+.*\b' + [regex]::Escape($SshHost) + '\b')) {
+        Stop-Install ("~/.ssh/config already has an unmanaged Host {0}; use -SshHost <other> or merge manually." -f $SshHost)
+    }
+    if ($CheckOnly) { return }
+    $prefix = $rest.TrimEnd()
+    $new = if ($prefix) { $prefix + "`n`n" + $block + "`n" } else { $block + "`n" }
+    if ($WhatIfOnly) {
+        Write-Host ("[dry] ssh    : {0} (Host {1})" -f $sshConfig, $SshHost)
+        Write-Host $block
+        return
+    }
+    if (-not (Test-Path -LiteralPath $sshDir)) {
+        New-Item -ItemType Directory -Force -Path $sshDir | Out-Null
+    }
+    if ($existing -and $new -ne $existing) {
+        Copy-Item -LiteralPath $sshConfig -Destination ("{0}.bak-{1}" -f $sshConfig, $stamp) -Force
+    }
+    [System.IO.File]::WriteAllText($sshConfig, $new, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ("[i] ssh config {0}: Host {1}" -f $sshConfig, $SshHost)
+}
+
 if ($DryRun) {
     Write-Host '[dry] lab-mcp install'
     Write-Host ("[dry] config : {0}" -f $Config)
@@ -128,10 +186,13 @@ if ($DryRun) {
     Write-Host ("[dry] mcp    : {0}" -f $configOut)
     Write-Host ("[dry] python : {0} {1}" -f $pyCmd, ($pyArgs -join ' '))
     if ($Workspace) { Write-Host ("[dry] workspace: {0}" -f $Workspace) }
+    if (-not $NoSshConfig) { Write-LabSshConfig -WhatIfOnly }
     Write-Host ''
     Write-Host $json
     return
 }
+
+if (-not $NoSshConfig) { Write-LabSshConfig -CheckOnly }
 
 if (-not (Test-Path -LiteralPath $Dest)) {
     New-Item -ItemType Directory -Force -Path $Dest | Out-Null
@@ -143,6 +204,7 @@ foreach ($f in @($target, $configOut)) {
 }
 Copy-Item -LiteralPath $tool -Destination $target -Force
 [System.IO.File]::WriteAllText($configOut, $json, (New-Object System.Text.UTF8Encoding($false)))
+if (-not $NoSshConfig) { Write-LabSshConfig }
 
 Write-Host ("[i] installed {0}" -f $target)
 Write-Host ("[i] generated {0}" -f $configOut)

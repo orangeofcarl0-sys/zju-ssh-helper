@@ -11,7 +11,7 @@
 > `zju-ssh-group` 的 `private.md`（clone 到 `group/`，主仓库 gitignore）。
 > 本文件一律使用 `<LAB_HOST>`、`<LAB_USER>`、`<DATA_ROOT>` 等占位符。
 >
-> **最后核对**：2026-12-02（`labd 0.1.0` / `lab-mcp 0.4.0`）。命令若与现场输出不符，
+> **最后核对**：2026-12-02（`labd 0.1.0` / `lab-mcp 0.5.0`）。命令若与现场输出不符，
 > 以现场为准并回改本文件。
 
 ---
@@ -39,9 +39,23 @@
 **不用于个人任务，也不作为新成员的模板**。
 
 工具边界：`lab_put`/`lab_get` 直连 SSH，只限个人工作区且默认 ≤8MB，**不进 labd 审计**；
-`lab_ssh` 默认不注册，只有成员自己在 MCP env 里设 `LAB_ALLOW_SSH=1` 才出现。
-成员本来就有正常 SSH shell，所以这不是提权，但它绕过 labd 的策略、配额与审计——
-**不要**把 `LAB_ALLOW_SSH=1` 写进默认 `mcp-config.json` 或 group zip。
+`lab_ssh`/`lab_shell` 0.5.0 起默认开启，成员可在自己的 Linux 账户执行命令、维护 tmux 会话。
+成员本来就有正常 SSH shell，所以这不是提权，但它绕过 labd 的策略、配额与审计。
+要收紧时在成员 MCP env 里设 `LAB_DISABLE_SSH=1`；不要在共享账户上默认开直连。
+
+**文件夹挂载（可选）**：Windows 成员用 SSHFS-Win 前需要一次机器级管理员安装
+（WinFsp + SSHFS-Win）；装完后 `net use` 挂载按用户运行，不再需要管理员。
+管理员可以在受管机器上批量装；没有管理员的 BYOD 机器退到 `ssh lab` +
+`rsync`/`tar`，不要为此给成员开管理员权限。
+
+部署顺序（先在一台样本机验证，再铺开）：
+
+1. 管理员装 WinFsp + SSHFS-Win（winget/MSI 均可），重启一次；
+2. 把 `<DATA_ROOT_WIN>` 转成 `/mnt/<盘符>/...`，再用该成员的 key 测
+   `net use L: \\sshfs.r\<user>@<host>!2222\mnt\<盘符>\<路径>\<user>`；
+3. 验证中文文件名、断线重连、`git status` 这类大量小文件操作；
+4. 确认无误后批量部署；每台机器只需要一次管理员安装；
+5. 成员只挂个人工作区；Public 用只读方式或 `ssh lab` 读，不要整盘挂载。
 
 ---
 
@@ -341,7 +355,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 3) 拿工具和配置，二选一：
    A. 我发你 group-<ver>.zip：解压后 cd lab-mcp，运行
       .\install.ps1 -User <你的Linux用户名>；
-   B. 从 GitHub Releases 下载完整包/lab-mcp-0.4.0.zip，把我单独发的
+   B. 从 GitHub Releases 下载完整包/lab-mcp-0.5.0.zip，把我单独发的
       config.local.json 放到与 lab-mcp/ 平级的 group/，再 cd lab-mcp 安装。
    把生成的 mcp-config.json 合并进客户端，重启。
 4) 先跑手册 §5 的两条 SSH 验证，再让 agent 调 lab_workstation。
@@ -355,7 +369,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o IdentitiesOnly=yes -o Batc
 | 时间 | 内容 | 目的 |
 |---|---|---|
 | 3 min | 画数据流：agent → 本机 lab-mcp → SSH → labd → 执行器 | 建立「它只是桥」的直觉 |
-| 3 min | 三条红线 + 工具集（默认 7 个，可选 lab_ssh） | 先讲边界，再讲功能 |
+| 3 min | 三条红线 + 工具集（默认 9 个，含直连） | 先讲边界，再讲功能 |
 | 4 min | 演示 `lab_workstation` → `lab_plan` → 提交 `print(123)` → `logs` | 看到完整闭环 |
 | 5 min | 每人现场生成 key、发 `.pub`、跑一次 `lab_workstation` | 当场排掉大部分配置错误 |
 

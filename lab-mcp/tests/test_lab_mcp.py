@@ -9,7 +9,7 @@ from unittest import mock
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "lab_mcp.py"
 ENV_KEYS = ("LAB_HOST", "LAB_USER", "LAB_KEY")
-OPTIONAL_KEYS = ("LAB_WORKSPACE", "LAB_ALLOW_SSH", "LAB_PYTHON", "LAB_XFER_MB")
+OPTIONAL_KEYS = ("LAB_WORKSPACE", "LAB_ALLOW_SSH", "LAB_DISABLE_SSH", "LAB_PYTHON", "LAB_XFER_MB")
 
 
 def load_module():
@@ -67,6 +67,8 @@ class LabMcpTests(unittest.TestCase):
                 "lab_exec",
                 "lab_put",
                 "lab_get",
+                "lab_ssh",
+                "lab_shell",
             ],
         )
 
@@ -81,14 +83,17 @@ class LabMcpTests(unittest.TestCase):
         exec_props = tools["lab_exec"]["inputSchema"]["properties"]
         self.assertIn("code", exec_props)
         self.assertIn("argv", exec_props)
-        self.assertNotIn("lab_ssh", tools)
+        self.assertIn("lab_ssh", tools)
+        self.assertIn("lab_shell", tools)
+        self.assertIn("session", tools["lab_shell"]["inputSchema"]["properties"])
 
-    def test_tools_list_with_raw_ssh(self):
-        os.environ["LAB_ALLOW_SSH"] = "1"
+    def test_tools_list_can_disable_direct(self):
+        os.environ["LAB_DISABLE_SSH"] = "1"
         response = self.mod.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools = [tool["name"] for tool in response["result"]["tools"]]
-        self.assertEqual(tools[-1], "lab_ssh")
-        self.assertEqual(len(tools), 8)
+        self.assertEqual(len(tools), 7)
+        self.assertNotIn("lab_ssh", tools)
+        self.assertNotIn("lab_shell", tools)
 
     def test_python_base_from_status(self):
         with mock.patch.object(
@@ -434,16 +439,16 @@ class LabMcpTests(unittest.TestCase):
         self.assertIn("head -c 5 /mnt/d/lab-data/lzy/a.txt", ssh.call_args.args[0])
 
     # ---------- lab_ssh ----------
-    def test_lab_ssh_disabled_by_default(self):
+    def test_lab_ssh_can_be_disabled(self):
+        os.environ["LAB_DISABLE_SSH"] = "1"
         with mock.patch.object(self.mod, "ssh_exec") as ssh:
             result = self.mod.call_tool("lab_ssh", {"command": "pwd"})
         ssh.assert_not_called()
         self.assertTrue(result["isError"])
-        self.assertIn("LAB_ALLOW_SSH", tool_payload(result)["error"])
+        self.assertIn("lab_ssh", tool_payload(result)["error"])
 
     def test_lab_ssh_runs_in_workspace(self):
         self.set_workspace()
-        os.environ["LAB_ALLOW_SSH"] = "1"
         ok = {"exit_code": 0, "stdout": b"/mnt/d/lab-data/lzy\n", "stderr": b"", "timed_out": False}
         with mock.patch.object(self.mod, "ssh_exec", return_value=ok) as ssh:
             result = self.mod.call_tool("lab_ssh", {"command": "pwd"})
@@ -452,10 +457,71 @@ class LabMcpTests(unittest.TestCase):
         self.assertEqual(payload["cwd"], "/mnt/d/lab-data/lzy")
         self.assertEqual(ssh.call_args.args[0], "cd /mnt/d/lab-data/lzy && pwd")
 
-    def test_initialize_warns_when_raw_ssh_enabled(self):
-        os.environ["LAB_ALLOW_SSH"] = "1"
+    def test_initialize_mentions_direct_channels(self):
         response = self.mod.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
-        self.assertIn("lab_ssh 已启用", response["result"]["instructions"])
+        instructions = response["result"]["instructions"]
+        self.assertIn("lab_ssh / lab_shell 默认启用", instructions)
+        self.assertIn("lab_shell", instructions)
+
+    # ---------- lab_shell ----------
+    def test_lab_shell_open(self):
+        self.set_workspace()
+        ok = {"exit_code": 0, "stdout": b"/mnt/d/lab-data/lzy\n", "stderr": b"", "timed_out": False}
+        with mock.patch.object(self.mod, "ssh_exec", return_value=ok) as ssh:
+            result = self.mod.call_tool(
+                "lab_shell", {"action": "open", "session": "train", "command": "python3 -q"}
+            )
+        payload = tool_payload(result)
+        self.assertFalse(result["isError"], payload)
+        self.assertEqual(payload["session"], "lab-train")
+        cmd = ssh.call_args.args[0]
+        self.assertIn("tmux new-session -d -s lab-train", cmd)
+        self.assertIn("-c /mnt/d/lab-data/lzy", cmd)
+        self.assertIn("bash -lc 'python3 -q'", cmd)
+        self.assertIn("remain-on-exit on", cmd)
+
+    def test_lab_shell_send_and_read(self):
+        self.set_workspace()
+        ok = {"exit_code": 0, "stdout": b"", "stderr": b"", "timed_out": False}
+        with mock.patch.object(self.mod, "ssh_exec", return_value=ok) as ssh:
+            send = self.mod.call_tool(
+                "lab_shell", {"action": "send", "session": "main", "text": "echo 中文"}
+            )
+        self.assertFalse(send["isError"])
+        cmd = ssh.call_args.args[0]
+        self.assertIn("tmux send-keys -t lab-main -l -- 'echo 中文'", cmd)
+        self.assertIn("tmux send-keys -t lab-main Enter", cmd)
+
+        read_ok = {"exit_code": 0, "stdout": "中文输出\n".encode(), "stderr": b"", "timed_out": False}
+        with mock.patch.object(self.mod, "ssh_exec", return_value=read_ok) as ssh:
+            read = self.mod.call_tool(
+                "lab_shell", {"action": "read", "session": "main", "lines": 20}
+            )
+        payload = tool_payload(read)
+        self.assertEqual(payload["text"], "中文输出")
+        self.assertIn("capture-pane -p -J -t lab-main -S -20", ssh.call_args.args[0])
+
+    def test_lab_shell_list_filters_prefix(self):
+        out = b"lab-main 1700000000 0 bash\nuser-shell 1700000001 0 zsh\n"
+        ok = {"exit_code": 0, "stdout": out, "stderr": b"", "timed_out": False}
+        with mock.patch.object(self.mod, "ssh_exec", return_value=ok):
+            result = self.mod.call_tool("lab_shell", {"action": "list"})
+        payload = tool_payload(result)
+        self.assertEqual([s["session"] for s in payload["sessions"]], ["lab-main"])
+        self.assertEqual(payload["sessions"][0]["command"], "bash")
+
+    def test_lab_shell_rejects_bad_session_name(self):
+        with mock.patch.object(self.mod, "ssh_exec") as ssh:
+            result = self.mod.call_tool("lab_shell", {"action": "open", "session": "a; rm -rf /"})
+        ssh.assert_not_called()
+        self.assertTrue(result["isError"])
+        self.assertIn("session", tool_payload(result)["error"])
+
+    def test_lab_shell_close_missing_is_idempotent(self):
+        missing = {"exit_code": 20, "stdout": b"", "stderr": b"NO_SESSION", "timed_out": False}
+        with mock.patch.object(self.mod, "ssh_exec", return_value=missing):
+            result = self.mod.call_tool("lab_shell", {"action": "close", "session": "gone"})
+        self.assertFalse(tool_payload(result)["closed"])
 
 
 if __name__ == "__main__":

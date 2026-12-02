@@ -9,6 +9,7 @@
 #   ./install.sh --user <linux-user> --workspace '<DATA_ROOT_WIN>\<user>'
 #   ./install.sh --user <linux-user> --config <path> --key <path> --test
 #   ./install.sh --user <linux-user> --dest <dir> --dry-run
+#   ./install.sh --user <linux-user> --ssh-host lab2 --no-ssh-config
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,6 +18,8 @@ KEY="${HOME}/.ssh/lab_ed25519"
 CONFIG="$(cd "$HERE/.." && pwd)/group/config.local.json"
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/lab-mcp"
 WORKSPACE=""
+SSH_HOST="lab"
+WRITE_SSH_CONFIG=1
 RUN_TEST=0
 DRY_RUN=0
 
@@ -28,6 +31,8 @@ usage() {
   --config <path>    连接配置（默认 ../group/config.local.json）
   --dest <dir>       安装目录（默认 ${XDG_DATA_HOME:-~/.local/share}/lab-mcp）
   --workspace <path> 远端 Windows 工作区（默认从 config 的 workspace_root 派生）
+  --ssh-host <name>  写入 ~/.ssh/config 的主机别名（默认 lab）
+  --no-ssh-config    不写 ~/.ssh/config
   --test             安装后跑一次 labd hello
   --dry-run          只打印将写入的配置，不落盘
 EOF
@@ -40,6 +45,8 @@ while [ $# -gt 0 ]; do
         --config)  CONFIG="${2:-}"; shift 2 ;;
         --dest)    DEST="${2:-}"; shift 2 ;;
         --workspace) WORKSPACE="${2:-}"; shift 2 ;;
+        --ssh-host) SSH_HOST="${2:-}"; shift 2 ;;
+        --no-ssh-config) WRITE_SSH_CONFIG=0; shift ;;
         --test)    RUN_TEST=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -50,6 +57,9 @@ done
 [ -n "$USER_NAME" ] || { echo "--user 是必填项" >&2; exit 2; }
 case "$USER_NAME" in
     *[!A-Za-z0-9._-]*) echo "--user 必须是 Linux 用户名（字母/数字/./_/-）" >&2; exit 2 ;;
+esac
+case "$SSH_HOST" in
+    ""|*[!A-Za-z0-9._-]*) echo "--ssh-host 只能是字母/数字/./_/-" >&2; exit 2 ;;
 esac
 
 command -v python3 >/dev/null 2>&1 || { echo "找不到 python3" >&2; exit 1; }
@@ -85,8 +95,9 @@ if ws:
         raise SystemExit(f"workspace is still a placeholder: {ws}")
     if not (re.match(r"^[A-Za-z]:[\\/]", ws) or ws.startswith("\\\\")):
         raise SystemExit(f"workspace must be a Windows absolute path: {ws}")
-    if not re.match(r"^[A-Za-z]:[\\/]$", ws):
-        ws = ws.rstrip("\\/")
+    ws = ws.replace("/", "\\")
+    if not re.match(r"^[A-Za-z]:\\$", ws):
+        ws = ws.rstrip("\\")
 
 print("\t".join(str(x) for x in (
     d["lab_host"], d["lab_port"], d["remote_client"], ws,
@@ -141,6 +152,55 @@ print(json.dumps({"mcpServers": {"lab": {"command": "python3", "args": [tool], "
 PY
 }
 
+write_ssh_config() {
+    local dry="$1"
+    python3 - "$LAB_HOST" "$LAB_PORT" "$USER_NAME" "$KEY" "$SSH_HOST" "$dry" <<'PY'
+import datetime
+import os
+import re
+import shutil
+import sys
+
+host, port, user, key, alias, dry = sys.argv[1:7]
+if not re.match(r"^[A-Za-z0-9._-]+$", alias):
+    raise SystemExit("--ssh-host 只能是字母/数字/./_/-")
+key = key.replace("\\", "/")
+if any(c.isspace() for c in key):
+    key = '"' + key + '"'
+block = f"""# >>> lab-mcp managed >>>
+Host {alias}
+    HostName {host}
+    Port {port}
+    User {user}
+    IdentityFile {key}
+    IdentitiesOnly yes
+    ServerAliveInterval 15
+    ServerAliveCountMax 3
+# <<< lab-mcp managed <<<
+"""
+path = os.path.expanduser("~/.ssh/config")
+existing = ""
+if os.path.exists(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        existing = f.read()
+rest = re.sub(r"(?s)# >>> lab-mcp managed >>>.*?# <<< lab-mcp managed <<<\r?\n?", "", existing)
+if re.search(r"(?mi)^\s*Host\s+.*\b" + re.escape(alias) + r"\b", rest):
+    raise SystemExit(
+        f"~/.ssh/config 已有未托管的 Host {alias}；用 --ssh-host 换名或手动合并")
+new = rest.rstrip() + ("\n\n" if rest.strip() else "") + block
+if dry == "1":
+    print(f"[dry] ssh    : {path} (Host {alias})")
+    print(block, end="")
+    raise SystemExit(0)
+os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+if existing and existing != new:
+    shutil.copy2(path, path + ".bak-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+with open(path, "w", encoding="utf-8", newline="\n") as f:
+    f.write(new)
+print(f"[i] ssh config {path}: Host {alias}")
+PY
+}
+
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "[dry] config : $CONFIG"
     echo "[dry] tool   : $TOOL"
@@ -148,10 +208,13 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "[dry] mcp    : $CONFIG_OUT"
     echo "[dry] python : python3"
     if [ -n "$WORKSPACE" ]; then echo "[dry] workspace: $WORKSPACE"; fi
+    if [ "$WRITE_SSH_CONFIG" -eq 1 ]; then write_ssh_config 1; fi
     echo
     json_config
     exit 0
 fi
+
+if [ "$WRITE_SSH_CONFIG" -eq 1 ]; then write_ssh_config 0; fi
 
 stamp="$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$DEST"

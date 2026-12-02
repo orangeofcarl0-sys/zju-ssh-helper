@@ -9,7 +9,7 @@
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)；
 > 管理员操作见 [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.4.0` / `labd 0.1.0`）。字段与行为以代码为准；
+> **最后核对**：2026-12-02（`lab-mcp 0.5.0` / `labd 0.1.0`）。字段与行为以代码为准；
 > 本文与代码不一致时，先改本文。
 
 ---
@@ -42,7 +42,8 @@
 1. **身份由 SSH 登录账户决定**，不是由 MCP 配置里的字符串决定。`LAB_USER` 必须是你自己的账户。
 2. 每次工具调用都新起一个 `ssh`，没有常驻连接、没有额外 token。
    `lab_workstation`/`lab_plan`/`lab_job`/`lab_exec`/`lab_usage` 走
-   `labd-client`；`lab_put`/`lab_get`（以及可选的 `lab_ssh`）走成员 shell。
+   `labd-client`；`lab_put`/`lab_get`/`lab_ssh`/`lab_shell` 走成员 shell
+   （后两者默认开启，`LAB_DISABLE_SSH=1` 可关）。
 3. `lab-mcp` 以你的 OS 用户权限运行，能读你有权限读的本地文件；只给你信任的 agent 开。
 4. 作业最终在 **Windows** 侧由 `labrunner` 执行，所以作业里的路径要用 **Windows 路径**；
    `lab_put`/`lab_get` 接受 Windows 路径，但实际写入走 WSL 的 `/mnt/<盘符>/...` 映射。
@@ -66,7 +67,8 @@
 | `lab_workstation` / `lab_plan` / `lab_job` / `lab_usage` | **已上线**（经 labd） |
 | `lab_exec` 同步短 Python 作业 | **已上线**（经 labd；默认 60s） |
 | `lab_put` / `lab_get` 小文件读写 | **已上线**（SSH；限个人工作区，默认 ≤8MB） |
-| `lab_ssh` 一次性原生命令 | **可选**（`LAB_ALLOW_SSH=1`；绕过 labd） |
+| `lab_ssh` 一次性原生命令 | **默认开启**（`LAB_DISABLE_SSH=1` 可关；绕过 labd） |
+| `lab_shell` tmux 持久会话 | **默认开启**（open/send/read/list/close；绕过 labd） |
 | `kind=python` 提交、查询、日志、取消 | **已上线** |
 | `kind=matlab`（成员） | **拒绝**；用 `labctl run matlab` |
 | `kind=shell`（成员） | **拒绝**；仅管理员 |
@@ -391,11 +393,11 @@
 二进制返回 `{"encoding": "base64", "data": "..."}`。只用于日志、配置、小结果；
 大文件用 `lab_ssh` 的 `tail`/`grep`/`rsync` 或找管理员。
 
-### 2.7 `lab_ssh`（可选，默认关闭）
+### 2.7 `lab_ssh`（默认开启）
 
-在**你的 Linux 账户**执行一条一次性命令，最接近原生 ssh。默认不注册；
-在 MCP 配置的 `env` 里加 `"LAB_ALLOW_SSH": "1"` 并重启客户端后，`tools/list`
-才会出现 `lab_ssh`。
+在**你的 Linux 账户**执行一条一次性命令，最接近原生 ssh。默认注册；
+只想保留 labd 工具时，在 MCP 配置的 `env` 里设 `"LAB_DISABLE_SSH": "1"`
+并重启客户端。
 
 输入：
 
@@ -415,16 +417,51 @@
 返回 `exit_code` / `stdout` / `stderr` / `cwd` / `timed_out` / `duration_sec`；
 stdout 最多 32KB、stderr 8KB。
 
-**这是唯一绕过 labd 的执行通道**：
+**它和 `lab_shell` 都是绕过 labd 的直连通道**：
 
 - 没有 `cwd` 白名单、没有 `kind` 校验、没有资源记账、没有 labd 审计；
 - `<DATA_ROOT>` 下各成员目录是 0777，一条 `rm -rf` 可以跨成员；
-- agent 可能被 prompt injection 利用；只在明确需要 `bash`/`rsync`/`tar`/`git`
-  等 Linux 工具时开启，平时保持关闭；
+- agent 可能被 prompt injection 利用；不需要时用 `LAB_DISABLE_SSH=1` 关掉；
 - 无 PTY：`vim`、`top`、`sudo` 密码提示、`ssh -t` 都不能用；
 - 本地超时会杀掉 `ssh`，远端进程可能继续跑；必要时用 `pkill` 收尾。
 
-### 2.8 `lab_usage`
+### 2.8 `lab_shell`（默认开启，tmux 会话）
+
+在**你的 Linux 账户**维护一个 tmux 会话，解决一次性命令做不了的事：
+REPL、交互式工具、断线后继续跑的长任务。
+
+输入：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `action` | 是 | `open` / `send` / `read` / `list` / `close` |
+| `session` | 否 | 名字（字母/数字/`._-`，≤32）；自动加 `lab-` 前缀，默认 `main` |
+| `cwd` | 否 | `open` 的工作目录；省略时用 `LAB_WORKSPACE` |
+| `command` | 否 | `open` 时启动的命令（用 `bash -lc` 执行） |
+| `text` | 否 | `send` 的文本，≤4000 字符；多行逐行发送 |
+| `enter` | 否 | `send` 后是否回车，默认 `true` |
+| `lines` | 否 | `read` 的行数，默认 80，最大 500 |
+
+典型流程：
+
+```json
+{"action": "open", "session": "repl", "command": "python3 -q"}
+{"action": "send", "session": "repl", "text": "print(6*7)"}
+{"action": "read", "session": "repl", "lines": 20}
+{"action": "close", "session": "repl"}
+```
+
+规则：
+
+- 会话名统一加 `lab-` 前缀，`list` 也只列 `lab-` 会话，不会影响你自己的 tmux；
+- `open` 时用 `remain-on-exit on`：命令退出后仍能 `read` 最后输出；
+- `send` 是逐行输入，`read` 是当前窗格最近 N 行（`capture-pane`）；
+  命令有输出需要一点时间，`send` 后稍等再 `read`，或间隔轮询；
+- 会话在 SSH 断开后仍然存在，适合 `nohup`/训练/交互式调试；
+- 工作站未安装 tmux 时返回明确错误，找管理员安装；
+- 它和 `lab_ssh` 一样绕过 labd 审计；需要排队/资源记账的作业仍用 `lab_job`。
+
+### 2.9 `lab_usage`
 
 输入：`{"scan": true|false}`。
 
@@ -489,6 +526,51 @@ MATLAB 的在线/命名用户许可证绑定管理员的交互账户；在 `labr
 - 用 `labctl run matlab -- <你的 .m 文件>`，它转发到 legacy worker；
 - 管理员可用 `LAB_MATLAB_BACKEND=labd` 覆盖（仅在许可证问题解决后）。
 
+### 3.6 文件夹：SSHFS 挂载 / rsync / tar
+
+MCP 的 `lab_put`/`lab_get` 只适合脚本和配置，不适合项目目录。常用两种方式：
+
+**A. SSHFS 挂载（像本地文件夹）**
+
+- 只挂个人工作区，不要把整个 `<DATA_ROOT>` 挂进来；
+- Windows 需要 WinFsp + SSHFS-Win（**一次机器级管理员安装**，之后挂载不需要管理员）；
+  管理员可以在受管机器上统一装；没有管理员的 BYOD 机器不要为此开管理员，
+  退到下面的 rsync/tar；
+- macOS 需要 macFUSE + sshfs；Linux 装 `sshfs` 即可；
+- 建议参数：`reconnect,ServerAliveInterval=15,ServerAliveCountMax=3`；
+- 大量小文件（`git status`、`node_modules`）会慢；大数据集不要靠它。
+
+安装器已经在 `~/.ssh/config` 写好 `Host lab`，SSHFS 可直接复用这把 key。
+Windows 的 `net use` UNC 语法随 SSHFS-Win 版本略有差异，先用一个小目录验证
+`net use` 能列目录，再挂工作区；不要让 agent 直接挂整个数据盘。
+
+**B. rsync / tar（不装驱动）**
+
+`ssh lab` 配好后，本机有 `rsync` 时：
+
+```bash
+rsync -av --delete ./proj/ lab:"/mnt/d/<DATA_ROOT>/<你>/proj/"
+rsync -av lab:"/mnt/d/<DATA_ROOT>/<你>/out/" ./out/
+```
+
+Windows 没有自带 `rsync`，用系统自带的 `scp`：
+
+```powershell
+scp -r .\proj lab:"/mnt/d/<DATA_ROOT>/<你>/"
+scp -r lab:"/mnt/d/<DATA_ROOT>/<你>/out" .\out
+```
+
+`scp` 可能打印 `remote setstat ... Permission denied` 警告；文件仍会传过去，
+用 `ssh lab "find ... -type f"` 核对即可。大数据/增量同步再装 `rsync`
+（WSL 或 Git Bash），或在 WSL 里跑 `rsync -av`。
+
+规则：
+
+- 路径只写自己的目录；`Public` 只读；
+- `--delete` 会删远端多余文件，先在测试目录跑一遍；
+- 传完用 `lab_get`/`lab_job` 或 `ssh lab ls` 核对文件数和大小；
+- 数据集用 rsync/tar，代码目录用 SSHFS 或 git，不要用 `lab_put` 逐文件搬。
+
 ---
 
 ## 4. 安全与隐私
@@ -534,24 +616,25 @@ MATLAB 的在线/命名用户许可证绑定管理员的交互账户；在 `labr
 | 保护私钥 | 把私钥发群里/放共享盘 |
 | 短命令用 `lab_exec`，长任务用 `lab_job` | 用 `lab_exec` 跑几小时的训练 |
 | 小文件用 `lab_put`/`lab_get` | 用它传大数据集 |
-| 明确需要 Linux 工具才开 `lab_ssh` | 默认长期开启 `lab_ssh` |
+| 交互/长任务用 `lab_shell` | 用一次性 `lab_ssh` 跑 REPL |
+| 不需要直连时设 `LAB_DISABLE_SSH=1` | 在共享账户上默认开直连 |
 
-### 4.5 直连通道（`lab_put` / `lab_get` / `lab_ssh`）
+### 4.5 直连通道（`lab_put` / `lab_get` / `lab_ssh` / `lab_shell`）
 
-这三个工具不经过 labd，边界和前三类工具不同：
+这四个工具不经过 labd，边界和 labd 工具不同：
 
 | | labd 工具 | 直连工具 |
 |---|---|---|
 | 身份 | Linux 账户 → labd → Windows `labrunner` | 你的 Linux 账户直接执行 |
-| 路径检查 | labd 的 `allowed_roots` / `deny_roots` | `lab_put`/`lab_get` 只查工作区前缀；`lab_ssh` 不查 |
+| 路径检查 | labd 的 `allowed_roots` / `deny_roots` | `lab_put`/`lab_get` 只查工作区前缀；`lab_ssh`/`lab_shell` 不查 |
 | 审计 | SQLite 审计 + 作业日志 | 无 labd 记录 |
 | 资源/超时 | 队列、fair-share、进程树超时 | 只有本地 ssh 超时 |
-| 默认开启 | 是 | `lab_put`/`lab_get` 是；`lab_ssh` 否 |
+| 默认开启 | 是 | 是；`LAB_DISABLE_SSH=1` 可关掉 ssh/shell |
 
 因此：
 
 - 不要用 `lab_put` 写别人的目录（会被 MCP 拒绝）或写敏感数据（直连，无审计）；
-- `lab_ssh` 是**运维/探索通道**，不是日常提交通道；能用 `lab_exec` 就用 `lab_exec`；
+- `lab_ssh`/`lab_shell` 是**交互/探索通道**，不是日常提交通道；能用 `lab_exec` 就用 `lab_exec`；
 - 任何"删除/移动/批量替换"命令，先在 `cwd` 里 `pwd` + `ls` 确认，再执行。
 
 ---
@@ -616,7 +699,7 @@ MATLAB 的在线/命名用户许可证绑定管理员的交互账户；在 `labr
     不能唤醒 agent；文件只能读写个人工作区内的小文件（lab_put/lab_get，默认 ≤8MB）。
 13. 短命令/看目录/读文件用 lab_exec；几十秒以上的任务用 lab_job；
     需要落盘脚本时先用 lab_put 再运行。
-14. 不要主动请求启用 lab_ssh；默认关闭，且它绕过 labd 策略与审计。
+14. lab_ssh/lab_shell 默认开启，但只在需要交互或 Linux 工具时用；需要排队/审计的作业用 lab_job。
 ```
 
 ---
@@ -684,8 +767,9 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o StrictHostKeyChecking=acce
 1. 先跑本地 stdio 自测（见手册 §7）——自测不过，客户端怎么配都没用；
 2. 自测过了但没有：配置语法/路径错，或**没重启客户端**；
 3. Codex 报 `timed out awaiting tools/list after 30s`：确认 `lab_mcp.py` ≥ 0.3.0
-   （当前 0.4.0）；
-4. 看得到 7 个工具但没有 `lab_ssh`：正常，需要 `LAB_ALLOW_SSH=1`；
+   （当前 0.5.0）；
+4. 只看到 7 个工具、没有 `lab_ssh`/`lab_shell`：检查是否设了
+   `LAB_DISABLE_SSH=1`；
 5. 仍不通：临时设 `LAB_MCP_DEBUG=<日志路径>` 抓 JSON-RPC 帧，复现后移除。
 
 ### F6 `labd 调用失败` / `No such file or directory`
@@ -827,7 +911,7 @@ P2 才规划；当前没有这个能力。
 | `LAB_REMOTE_CLIENT` | 否 | 默认 `/opt/lab/bin/labd-client` |
 | `LAB_WORKSPACE` | 否 | 个人工作区（工作站 Windows 路径）；省略时 `lab_job`/`lab_exec` 的 `cwd` 必须显式给 |
 | `LAB_PYTHON` | 否 | `lab_exec.code` 的解释器；不设时从 `labd status.python_base` 取 |
-| `LAB_ALLOW_SSH` | 否 | 设为 `1` 才注册 `lab_ssh`（绕过 labd，默认关闭） |
+| `LAB_DISABLE_SSH` | 否 | 设为 `1` 关闭 `lab_ssh`/`lab_shell`（默认开启） |
 | `LAB_XFER_MB` | 否 | `lab_put`/`lab_get` 单文件上限，默认 8，范围 1–64 |
 | `LAB_SSH` | 否 | 自定义 ssh 可执行文件 |
 | `LAB_MCP_DEBUG` | 否 | JSON-RPC 帧日志路径（排错用） |
@@ -861,19 +945,21 @@ ssh-keygen -R "[<LAB_HOST>]:2222"
 
 ## 附录 C：版本与更新
 
-- 当前 `lab_mcp.py` 版本：`0.4.0`（`lab_mcp.py --version` 可查）；
+- 当前 `lab_mcp.py` 版本：`0.5.0`（`lab_mcp.py --version` 可查）；
 - 更新：下载新 Release（或换新 zip）→ 重跑 `lab-mcp/install.ps1` / `install.sh` → 重启客户端；
 - 旧文件会备份成 `.bak-<时间戳>`；
 - 0.3.0：`initialize` 带工作区说明；`lab_job` 省略 `cwd` 时默认用 `LAB_WORKSPACE`；
 - 0.4.0：新增 `lab_exec`（同步短作业）、`lab_put`/`lab_get`（工作区小文件）、
   可选 `lab_ssh`；`labd status` 增加 `python_base`；
+- 0.5.0：`lab_ssh` 默认开启，新增 `lab_shell`（tmux 会话）；安装器写
+  `~/.ssh/config` 的 `Host lab`；`LAB_DISABLE_SSH=1` 可回到纯 labd 模式；
 - 工具 schema 变更会升 minor 并在组内公告；不要回滚到来源不明的旧包。
 
 ## 附录 D：客户端配置模板
 
 安装器生成的 `mcp-config.json` 是通用 `mcpServers` 结构；不同客户端的放置方式如下。
 `<lab_mcp.py 路径>` 用安装器打印的绝对路径；`env` 里安装器写出的变量原样复制
-（通常是 6 个；没有 `LAB_WORKSPACE` 时是 5 个）。`LAB_ALLOW_SSH` / `LAB_PYTHON` /
+（通常是 6 个；没有 `LAB_WORKSPACE` 时是 5 个）。`LAB_DISABLE_SSH` / `LAB_PYTHON` /
 `LAB_XFER_MB` 是可选变量，按需手动加。
 
 ### Codex（TOML）

@@ -10,9 +10,10 @@
 >
 > - 已实现：私钥不经过 MCP（配置只放 `LAB_KEY` 路径）；SSH key 认证；
 >   `labd` 用 `SO_PEERCRED` 认 uid；成员只能看自己的作业。
-> - 与本文目标不一致：MCP **只有 4 个工具**（`lab_workstation` / `lab_plan` /
->   `lab_job` / `lab_usage`），**没有** `lab_key` / `lab_recover` / `lab_admin`；
->   `labd` 的 `recover.action` 是返回 `"P2 实现"` 的占位。
+> - 与本文目标不一致：MCP 有 9 个工具（`lab_workstation` / `lab_plan` / `lab_job` /
+>   `lab_exec` / `lab_usage` / `lab_put` / `lab_get` / `lab_ssh` / `lab_shell`），
+>   **没有** `lab_key` / `lab_recover` / `lab_admin`；`labd` 的 `recover.action`
+>   是返回 `"P2 实现"` 的占位。
 > - 未实现（P2/P3）：公钥自助登记、一次性 code、SSH CA 短时证书、
 >   `lab-keyctl`、`labadmin` 破窗自动化。
 >
@@ -403,8 +404,9 @@ Protect-Secret $pw <LAB_HOME_WIN>\secrets\<RECOVERY_USER>.dpapi   # DPAPI LocalM
 
 1. 新成员 onboarding：只发 `.pub`，管理员登记后能登录；MCP 用 `LAB_USER` + `LAB_KEY` 路径。
 2. 旧 key 失效：删除指纹后旧私钥登录失败；新 key 成功。
-3. 工具无秘密：工具集（含 `lab_exec`/`lab_put`/`lab_get`/可选 `lab_ssh`）的输出
-   不含私钥/密码；`lab_ssh` 默认关闭，开启需本人显式配置并知晓其绕过 labd 审计。
+3. 工具无秘密：工具集（含 `lab_exec`/`lab_put`/`lab_get`/`lab_ssh`/`lab_shell`）
+   的输出不含私钥/密码；`lab_ssh`/`lab_shell` 默认开启，本人应知晓它们绕过
+   labd 审计；不需要时用 `LAB_DISABLE_SSH=1` 关闭。
 4. 一人一钥：不同成员不共用 key；`authorized_keys` 无重复 blob。
 5. 锁死：成员无法 SSH 时，MCP 不提供绕过；控制台/watchdog 恢复。
 

@@ -7,14 +7,14 @@ OpenSSH, which does not forward redirected stdin until EOF (observed with
 OpenSSH_for_Windows_9.5p2).
 
 Tools: lab_workstation, lab_plan, lab_job, lab_exec, lab_usage, lab_put,
-lab_get, plus lab_ssh when LAB_ALLOW_SSH is enabled.
+lab_get, plus lab_ssh/lab_shell unless LAB_DISABLE_SSH is set.
 
 Identity is supplied by the environment, never hard-coded:
   LAB_HOST (required), LAB_USER (required), LAB_KEY (required),
   LAB_PORT (default 2222), LAB_REMOTE_CLIENT (default /opt/lab/bin/labd-client),
   LAB_WORKSPACE (optional: remote Windows workspace used as the default job cwd),
   LAB_PYTHON (optional: base Python for `lab_exec.code`),
-  LAB_ALLOW_SSH (optional: "1" registers the raw lab_ssh tool),
+  LAB_DISABLE_SSH (optional: "1" disables lab_ssh/lab_shell),
   LAB_XFER_MB (optional: lab_put/lab_get size limit, default 8).
 """
 from __future__ import annotations
@@ -35,12 +35,15 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "lab-mcp", "version": "0.4.0"}
+SERVER_INFO = {"name": "lab-mcp", "version": "0.5.0"}
 
 MAX_EXEC_CODE = 4000          # labd policy max_arg_len is 4096
 MAX_EXEC_OUTPUT = 16000
 MAX_SSH_STDOUT = 32000
 MAX_SSH_STDERR = 8000
+MAX_SHELL_TEXT = 4000
+MAX_SHELL_OUTPUT = 16000
+MAX_SHELL_LINES = 500
 DEFAULT_XFER_MB = 8
 MAX_XFER_MB = 64
 
@@ -84,8 +87,15 @@ def workspace() -> str:
 
 
 def allow_ssh() -> bool:
-    """True only when the operator explicitly opted into the raw ssh tool."""
-    return os.environ.get("LAB_ALLOW_SSH", "").strip().lower() in ("1", "true", "yes", "on")
+    """Direct channels (lab_ssh / lab_shell) are on unless explicitly disabled.
+
+    `LAB_DISABLE_SSH=1` is the supported opt-out.  `LAB_ALLOW_SSH=0` is kept
+    for configs written by 0.4.x, where raw ssh was opt-in.
+    """
+    if os.environ.get("LAB_DISABLE_SSH", "").strip().lower() in ("1", "true", "yes", "on"):
+        return False
+    value = os.environ.get("LAB_ALLOW_SSH", "").strip().lower()
+    return value not in ("0", "false", "no", "off")
 
 
 def xfer_limit_mb() -> int:
@@ -272,9 +282,14 @@ def build_instructions() -> str:
     ]
     if allow_ssh():
         lines += [
-            "- lab_ssh 已启用：它直接在成员 Linux 账户执行命令，绕过 labd 策略、超时与审计。",
-            "  只在明确需要 Linux 工具（bash/rsync/tar 等）时使用，不要用它替代 lab_job。",
+            "- lab_ssh / lab_shell 默认启用：直接在成员 Linux 账户执行命令或维护 tmux 会话，"
+            "绕过 labd 策略、超时与审计。",
+            "  需要审计/排队的长作业仍用 lab_job；几十秒的小命令优先 lab_exec。",
+            "- lab_shell 适合交互式/长任务：open → send → read → close；会话以 lab- 开头，"
+            "断线后可继续。",
         ]
+    else:
+        lines.append("- lab_ssh/lab_shell 已禁用（LAB_DISABLE_SSH=1）。")
     return "\n".join(lines)
 
 
@@ -647,7 +662,7 @@ SSH_TOOL = {
     "description": (
         "在成员 Linux 账户执行一条一次性命令（无 PTY），返回 stdout/stderr/退出码。"
         "这是原生 SSH 通道：绕过 labd 策略、资源记账与审计；默认不注册，"
-        "需要 LAB_ALLOW_SSH=1。"
+        "默认开启；LAB_DISABLE_SSH=1 关闭。"
     ),
     "inputSchema": {
         "type": "object",
@@ -661,10 +676,36 @@ SSH_TOOL = {
 }
 
 
+SHELL_TOOL = {
+    "name": "lab_shell",
+    "description": (
+        "维护工作站上的 tmux 持久会话（默认启用，绕过 labd）。"
+        "open 创建、send 输入、read 读取、list 列出、close 关闭；"
+        "适合交互式命令、REPL 和断线后继续跑的长任务。会话名自动加 lab- 前缀。"
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["open", "send", "read", "list", "close"]},
+            "session": {
+                "type": "string",
+                "description": "会话名（字母/数字/./_/-，≤32）；自动加 lab- 前缀，默认 main。",
+            },
+            "cwd": {"type": "string", "description": "open 时的工作目录；省略时用 LAB_WORKSPACE。"},
+            "command": {"type": "string", "description": "open 时可选，启动命令（bash -lc）。"},
+            "text": {"type": "string", "description": "send 的文本，≤4000 字符；多行逐行发送。"},
+            "enter": {"type": "boolean", "description": "send 后是否回车，默认 true。"},
+            "lines": {"type": "integer", "minimum": 1, "maximum": 500, "description": "read 的行数，默认 80。"},
+        },
+        "required": ["action"],
+    },
+}
+
+
 def tool_defs() -> List[Dict[str, Any]]:
     tools = list(TOOLS)
     if allow_ssh():
-        tools.append(SSH_TOOL)
+        tools.extend([SSH_TOOL, SHELL_TOOL])
     return tools
 
 
@@ -868,7 +909,7 @@ def call_get(args: Dict[str, Any]) -> Dict[str, Any]:
 
 def call_ssh(args: Dict[str, Any]) -> Dict[str, Any]:
     if not allow_ssh():
-        raise LabError("lab_ssh 未启用：需要 LAB_ALLOW_SSH=1")
+        raise LabError("lab_ssh 已禁用：LAB_DISABLE_SSH=1")
     command = args.get("command")
     if not isinstance(command, str) or not command.strip():
         raise LabError("command 必须是非空字符串")
@@ -896,6 +937,151 @@ def call_ssh(args: Dict[str, Any]) -> Dict[str, Any]:
     if res["timed_out"]:
         result["hint"] = "本地已按超时断开；远端进程可能仍在运行。"
     return result
+
+
+def shell_session_name(raw: Any) -> str:
+    value = str(raw or "main").strip() or "main"
+    if len(value) > 32:
+        raise LabError("session 名过长（≤32）")
+    if not re.match(r"^[A-Za-z0-9._-]+$", value):
+        raise LabError("session 只能含字母/数字/./_/-")
+    return value if value.startswith("lab-") else "lab-" + value
+
+
+def call_shell(args: Dict[str, Any]) -> Dict[str, Any]:
+    if not allow_ssh():
+        raise LabError("lab_shell 已禁用：LAB_DISABLE_SSH=1")
+    action = str(args.get("action") or "").strip()
+    if action == "list":
+        cmd = (
+            "command -v tmux >/dev/null 2>&1 || { echo NO_TMUX >&2; exit 21; }; "
+            "tmux list-sessions -F "
+            "'#{session_name} #{session_created} #{session_attached} #{pane_current_command}' "
+            "2>/dev/null || true"
+        )
+        res = ssh_exec(cmd, timeout=30)
+        if res["exit_code"] == 21:
+            raise LabError("工作站未安装 tmux")
+        if res["timed_out"]:
+            raise LabError("列出会话超时")
+        if res["exit_code"] != 0:
+            raise LabError(f"列出会话失败：{_stderr_text(res) or res['exit_code']}")
+        sessions = []
+        for line in res["stdout"].decode("utf-8", "replace").splitlines():
+            if not line.startswith("lab-"):
+                continue
+            parts = line.split(" ", 3)
+            if len(parts) < 4:
+                continue
+            sessions.append({
+                "session": parts[0],
+                "created": parts[1],
+                "attached": parts[2] == "1",
+                "command": parts[3],
+            })
+        return {"sessions": sessions}
+
+    session = shell_session_name(args.get("session"))
+    quoted = shlex.quote(session)
+    guard = (
+        "command -v tmux >/dev/null 2>&1 || { echo NO_TMUX >&2; exit 21; }; "
+        f"tmux has-session -t {quoted} 2>/dev/null || {{ echo NO_SESSION >&2; exit 20; }}"
+    )
+
+    if action == "open":
+        cwd = resolve_ssh_cwd(str(args.get("cwd") or ""))
+        command = args.get("command")
+        if command is not None and not isinstance(command, str):
+            raise LabError("command 必须是字符串")
+        check = (
+            "command -v tmux >/dev/null 2>&1 || { echo NO_TMUX >&2; exit 21; }; "
+            f"tmux has-session -t {quoted} 2>/dev/null && {{ echo EXISTS >&2; exit 19; }}; true"
+        )
+        new = f"tmux new-session -d -s {quoted}"
+        if cwd:
+            new += f" -c {shlex.quote(cwd)}"
+        if command and command.strip():
+            new += " bash -lc " + shlex.quote(command)
+        parts = [
+            check,
+            new,
+            f"tmux set-option -t {quoted} remain-on-exit on",
+            f"tmux display-message -p -t {quoted} '#{{pane_current_path}}'",
+        ]
+        res = ssh_exec("; ".join(parts), timeout=30)
+        if res["exit_code"] == 21:
+            raise LabError("工作站未安装 tmux")
+        if res["exit_code"] == 19:
+            raise LabError(f"会话已存在：{session}（先 close 或换 session）")
+        if res["timed_out"]:
+            raise LabError("创建会话超时")
+        if res["exit_code"] != 0:
+            raise LabError(f"创建会话失败：{_stderr_text(res) or res['exit_code']}")
+        actual_cwd = res["stdout"].decode("utf-8", "replace").strip().splitlines()
+        return {
+            "session": session,
+            "cwd": (actual_cwd[-1] if actual_cwd else cwd) or None,
+            "command": command or None,
+            "created": True,
+        }
+
+    if action == "send":
+        text = args.get("text")
+        if not isinstance(text, str) or not text:
+            raise LabError("text 必须是非空字符串")
+        if len(text) > MAX_SHELL_TEXT:
+            raise LabError(f"text 超过 {MAX_SHELL_TEXT} 字符")
+        enter = bool(args.get("enter", True))
+        lines = text.split("\n")
+        parts = [guard]
+        for i, line in enumerate(lines):
+            parts.append(f"tmux send-keys -t {quoted} -l -- {shlex.quote(line)}")
+            if enter or i < len(lines) - 1:
+                parts.append(f"tmux send-keys -t {quoted} Enter")
+        res = ssh_exec("; ".join(parts), timeout=30)
+        if res["exit_code"] == 21:
+            raise LabError("工作站未安装 tmux")
+        if res["exit_code"] == 20:
+            raise LabError(f"会话不存在：{session}（先 open）")
+        if res["timed_out"]:
+            raise LabError("发送超时")
+        if res["exit_code"] != 0:
+            raise LabError(f"发送失败：{_stderr_text(res) or res['exit_code']}")
+        return {"session": session, "bytes": len(text.encode("utf-8")), "enter": enter}
+
+    if action == "read":
+        line_count = _int_arg(args, "lines", 80, 1, MAX_SHELL_LINES)
+        cmd = f"{guard}; tmux capture-pane -p -J -t {quoted} -S -{line_count}"
+        res = ssh_exec(cmd, timeout=30)
+        if res["exit_code"] == 21:
+            raise LabError("工作站未安装 tmux")
+        if res["exit_code"] == 20:
+            raise LabError(f"会话不存在：{session}")
+        if res["timed_out"]:
+            raise LabError("读取会话超时")
+        if res["exit_code"] != 0:
+            raise LabError(f"读取会话失败：{_stderr_text(res) or res['exit_code']}")
+        raw = res["stdout"].decode("utf-8", "replace").rstrip()
+        text, clipped = _clip_text(raw, MAX_SHELL_OUTPUT)
+        return {"session": session, "lines": line_count, "text": text, "truncated": clipped}
+
+    if action == "close":
+        cmd = (
+            "command -v tmux >/dev/null 2>&1 || { echo NO_TMUX >&2; exit 21; }; "
+            f"tmux kill-session -t {quoted} 2>/dev/null || {{ echo NO_SESSION >&2; exit 20; }}"
+        )
+        res = ssh_exec(cmd, timeout=30)
+        if res["exit_code"] == 21:
+            raise LabError("工作站未安装 tmux")
+        if res["exit_code"] == 20:
+            return {"session": session, "closed": False}
+        if res["timed_out"]:
+            raise LabError("关闭会话超时")
+        if res["exit_code"] != 0:
+            raise LabError(f"关闭会话失败：{_stderr_text(res) or res['exit_code']}")
+        return {"session": session, "closed": True}
+
+    raise LabError(f"未知 action：{action}（open/send/read/list/close）")
 
 
 def call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -965,6 +1151,8 @@ def call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             return tool_result(call_get(args))
         if name == "lab_ssh":
             return tool_result(call_ssh(args))
+        if name == "lab_shell":
+            return tool_result(call_shell(args))
         if name == "lab_usage":
             return tool_result(remote_call("usage", {"scan": bool(args.get("scan", False))}, timeout=180))
         raise LabError(f"未知工具: {name}")

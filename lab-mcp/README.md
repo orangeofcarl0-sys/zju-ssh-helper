@@ -32,7 +32,8 @@
 | `LAB_REMOTE_CLIENT` | 否 | `/opt/lab/bin/labd-client` | 远端 RPC 客户端 |
 | `LAB_WORKSPACE` | 否 | 空 | 工作站上的 Windows 工作区路径；设置后 `lab_job`/`lab_exec` 省略 `cwd` 时默认用它 |
 | `LAB_PYTHON` | 否 | 自动 | `lab_exec.code` 用的 Python 解释器；不设时从 `labd status.python_base` 取 |
-| `LAB_ALLOW_SSH` | 否 | 空 | 设为 `1` 才注册原始 `lab_ssh` 工具（绕过 labd，见下） |
+| `LAB_DISABLE_SSH` | 否 | 空 | 设为 `1` 关闭 `lab_ssh`/`lab_shell`，只保留 labd 工具 |
+| `LAB_ALLOW_SSH` | 否 | 空 | 旧版开关；仅 `0/false/no/off` 会关闭直连，保留兼容 |
 | `LAB_XFER_MB` | 否 | `8` | `lab_put`/`lab_get` 单文件上限，1–64 |
 | `LAB_SSH` | 否 | 自动 | 自定义 ssh 可执行文件；Windows 优先用系统 OpenSSH |
 | `LAB_MCP_DEBUG` | 否 | 空 | 设为文件路径时记录 JSON-RPC 帧（排错用，含路径） |
@@ -43,14 +44,14 @@
 
 ```bash
 python3 lab_mcp.py --version
-# {"name": "lab-mcp", "version": "0.4.0"}
+# {"name": "lab-mcp", "version": "0.5.0"}
 ```
 
 ---
 
 ## 安装器
 
-从 GitHub Releases 下载 `lab-mcp-0.4.0.zip`（或完整包），解压后进入 `lab-mcp/`。
+从 GitHub Releases 下载 `lab-mcp-0.5.0.zip`（或完整包），解压后进入 `lab-mcp/`。
 组员还需要 `group/config.local.json`（管理员私下发；`group-<ver>.zip` 已内置）。
 
 安装器默认读 `lab-mcp/` **上一级**的 `group/`，所以解压后的布局必须是：
@@ -70,7 +71,13 @@ python3 lab_mcp.py --version
 2. 用 `SHA256SUMS.txt` 校验 `lab_mcp.py`；
 3. 复制到本机可写目录并备份旧文件；
 4. 生成 `mcp-config.json`（可直接合并进 MCP 客户端）；
-5. 可选 `-Test` / `--test` 直接跑一次 `hello`（要求已预置 `known_hosts`）。
+5. 在 `~/.ssh/config` 写入/更新 `Host lab`（`-SshHost` / `--ssh-host` 可改名，
+   `-NoSshConfig` / `--no-ssh-config` 可跳过）；已有未托管的同名 Host 会中止；
+6. 可选 `-Test` / `--test` 直接跑一次 `hello`（要求已预置 `known_hosts`）。
+
+写完后可以直接 `ssh lab "hostname; pwd"`，也可以让 agent 用这个别名跑
+`scp`/`rsync`/`tar`。安装器只管理自己那一段（`# >>> lab-mcp managed >>>`），
+不会覆盖你已有的 SSH 配置。
 
 工作区是可选的：安装器读取配置里的 `workspace_root`，按 `-User` 派生
 `<workspace_root>\<用户名>`；也可以用 `-Workspace` / `--workspace` 显式覆盖。
@@ -112,7 +119,7 @@ bash install.sh --user <LAB_USER> --workspace '<DATA_ROOT_WIN>\<LAB_USER>'
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.4.0"}
+# {"name": "lab-mcp", "version": "0.5.0"}
 ```
 
 `-DryRun` / `--dry-run` 只打印将写入的配置，不落盘。
@@ -178,20 +185,26 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 | `lab_usage` | 成员/项目用量与磁盘余量 | labd |
 | `lab_put` | 把 ≤8MB 的小文件写入个人工作区 | SSH |
 | `lab_get` | 读回个人工作区内的小文件 | SSH |
-| `lab_ssh` | 一次性原生命令（需 `LAB_ALLOW_SSH=1`） | SSH |
+| `lab_ssh` | 一次性原生命令（默认开启） | SSH |
+| `lab_shell` | tmux 持久会话：`open/send/read/list/close`（默认开启） | SSH |
 
 `lab_exec` 是 `lab_job submit` + `job.wait` + `job.logs` 的封装：仍然走 labd 的
 策略、队列、超时和审计，只是默认 `class=interactive`、`timeout_sec=60`，
 并在 `wait_sec` 内直接把结果返回。`code`（Python 源码，≤4000 字符）与 `argv`
 二选一；长脚本先用 `lab_put` 写成 `.py`，再用 `argv` 运行。
 
-`lab_put` / `lab_get` 与 `lab_ssh` 不经 labd：它们用成员自己的 Linux 账户
-直连 SSH。`lab_put`/`lab_get` 只允许 `LAB_WORKSPACE` 下的路径（防误写，不是
-安全边界）；`lab_ssh` 必须显式开启，等价于把成员 shell 交给模型：
+`lab_put` / `lab_get` / `lab_ssh` / `lab_shell` 不经 labd：它们用成员自己的
+Linux 账户直连 SSH。`lab_put`/`lab_get` 只允许 `LAB_WORKSPACE` 下的路径
+（防误写，不是安全边界）；`lab_ssh` 和 `lab_shell` 默认开启，等价于把成员
+shell 交给模型。只要 labd 工具、不要直连时：
 
 ```json
-"env": { "LAB_ALLOW_SSH": "1" }
+"env": { "LAB_DISABLE_SSH": "1" }
 ```
+
+`lab_shell` 用 tmux 保活：`open` 建会话，`send` 输入，`read` 取输出，
+`close` 关闭。会话名自动加 `lab-` 前缀，不会碰你自己的 tmux 会话。
+它是交互式/长任务通道，不适合需要排队和资源记账的批处理。
 
 字段、限制、错误码见 [`../docs/MCP-MEMBER-GUIDE.md`](../docs/MCP-MEMBER-GUIDE.md) §2。
 
@@ -204,9 +217,10 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 - 安装器只从本目录复制代码；校验和不匹配会中止。
 - 不要在全员可写的共享目录直接运行 MCP server（供应链风险），先复制到本机目录。
 - MCP 不读 ssh-agent：`BatchMode=yes` + `IdentitiesOnly=yes`；带口令的 key 会认证失败。
-- `lab_put`/`lab_get`/`lab_ssh` 不经过 labd 审计；其中 `lab_ssh` 默认不注册，
-  开启后模型可在成员 Linux 账户执行任意命令（包括跨成员 0777 目录）。
-  需要这条通道时明确告知使用者，不要把它写进默认分发配置。
+- `lab_put`/`lab_get`/`lab_ssh`/`lab_shell` 不经过 labd 审计；
+  `lab_ssh`/`lab_shell` 默认开启，模型可在成员 Linux 账户执行任意命令
+  （包括跨成员 0777 目录）。要收紧时在 MCP env 里设 `LAB_DISABLE_SSH=1`。
+- 直连通道适合交互/探索；长作业仍建议走 `lab_job`，保留排队、超时和审计。
 
 ---
 
@@ -217,7 +231,8 @@ cd lab-mcp
 python -m unittest discover -s tests -v
 ```
 
-测试覆盖 `initialize`（含 `instructions`/工作区/原始 ssh 警告）、`tools/list`
-（7 个默认工具、`lab_ssh` 开关、`job` schema）、`--version`、缺 env、
-`lab_job submit` 的默认 `cwd`/`project_id` 注入与显式值优先级，以及
-`lab_exec`/`lab_put`/`lab_get`/`lab_ssh` 的参数、路径边界和输出截断。
+测试覆盖 `initialize`（工作区/直连说明）、`tools/list`（9 个默认工具、
+`LAB_DISABLE_SSH` 开关、`job` schema）、`--version`、缺 env、
+`lab_job submit` 的默认 `cwd`/`project_id` 注入与显式值优先级，
+`lab_exec`/`lab_put`/`lab_get`/`lab_ssh` 的参数与路径边界，
+以及 `lab_shell` 的 open/send/read/list/close 与会话名校验。

@@ -23,17 +23,25 @@ jobs:
           $cfg = Join-Path $env:RUNNER_TEMP 'lab-mcp-ci.json'
           Set-Content -LiteralPath $cfg -Encoding UTF8 -Value '{"lab_host":"192.0.2.10","lab_port":2222,"remote_client":"/opt/lab/bin/labd-client","workspace_root":"D:\\lab-data"}'
           $dest = Join-Path $env:RUNNER_TEMP 'lab-mcp-test'
-          .\lab-mcp\install.ps1 -User test -Config $cfg -Dest $dest
+          .\lab-mcp\install.ps1 -User test -Config $cfg -Dest $dest -NoSshConfig
           $mcp = Get-Content (Join-Path $dest 'mcp-config.json') -Raw | ConvertFrom-Json
           if ($mcp.mcpServers.lab.env.LAB_WORKSPACE -ne 'D:\lab-data\test') {
             throw "LAB_WORKSPACE not derived: $($mcp.mcpServers.lab.env.LAB_WORKSPACE)"
           }
           $dest2 = Join-Path $env:RUNNER_TEMP 'lab-mcp-test-override'
-          .\lab-mcp\install.ps1 -User test -Config $cfg -Dest $dest2 -Workspace 'D:\lab-data\TEST'
+          .\lab-mcp\install.ps1 -User test -Config $cfg -Dest $dest2 -Workspace 'D:\lab-data\TEST' -NoSshConfig
           $mcp2 = Get-Content (Join-Path $dest2 'mcp-config.json') -Raw | ConvertFrom-Json
           if ($mcp2.mcpServers.lab.env.LAB_WORKSPACE -ne 'D:\lab-data\TEST') {
             throw "-Workspace override lost: $($mcp2.mcpServers.lab.env.LAB_WORKSPACE)"
           }
+          $dry = .\lab-mcp\install.ps1 -User test -Config $cfg `
+            -Dest (Join-Path $env:RUNNER_TEMP 'lab-mcp-dry') -SshHost ci-lab -DryRun 2>&1 | Out-String
+          if ($dry -notmatch '(?m)^Host ci-lab$' -or $dry -notmatch 'ServerAliveInterval 15') {
+            throw "ssh config block missing from dry-run:`n$dry"
+          }
+          $drySkipped = .\lab-mcp\install.ps1 -User test -Config $cfg `
+            -Dest (Join-Path $env:RUNNER_TEMP 'lab-mcp-dry2') -SshHost ci-lab -NoSshConfig -DryRun 2>&1 | Out-String
+          if ($drySkipped -match 'Host ci-lab') { throw '-NoSshConfig still printed a Host block' }
 
   labd-tests:
     runs-on: ubuntu-latest
@@ -67,13 +75,21 @@ jobs:
           bash -n lab-mcp/install.sh
           printf '%s\n' '{"lab_host":"192.0.2.10","lab_port":2222,"remote_client":"/opt/lab/bin/labd-client","workspace_root":"D:\\lab-data"}' > /tmp/lab-mcp-ci.json
           out=$(bash lab-mcp/install.sh --user test --config /tmp/lab-mcp-ci.json \
-            --dest /tmp/lab-mcp-test --dry-run)
+            --dest /tmp/lab-mcp-test --ssh-host ci-lab --dry-run)
           printf '%s\n' "$out"
           printf '%s\n' "$out" | grep -F '"LAB_WORKSPACE": "D:\\lab-data\\test"'
+          printf '%s\n' "$out" | grep -F 'Host ci-lab'
+          printf '%s\n' "$out" | grep -F 'ServerAliveInterval 15'
           out2=$(bash lab-mcp/install.sh --user test --config /tmp/lab-mcp-ci.json \
             --dest /tmp/lab-mcp-test2 --workspace 'D:\lab-data\TEST' --dry-run)
           printf '%s\n' "$out2"
           printf '%s\n' "$out2" | grep -F '"LAB_WORKSPACE": "D:\\lab-data\\TEST"'
+          out3=$(bash lab-mcp/install.sh --user test --config /tmp/lab-mcp-ci.json \
+            --dest /tmp/lab-mcp-test3 --ssh-host ci-lab --no-ssh-config --dry-run)
+          if printf '%s\n' "$out3" | grep -Fq 'Host ci-lab'; then
+            echo '--no-ssh-config still printed a Host block' >&2
+            exit 1
+          fi
 
   public-privacy:
     runs-on: windows-latest

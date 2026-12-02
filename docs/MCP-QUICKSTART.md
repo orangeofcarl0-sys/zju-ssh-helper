@@ -5,7 +5,7 @@
 > **完整步骤**：[`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
 > **字段/排错**：[`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.4.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.5.0` / `labd 0.1.0`）。
 
 ## 0. 先确认
 
@@ -14,7 +14,7 @@
 - [ ] Windows 有 `ssh.exe`：`ssh -V`。
 - [ ] 有 Python 3.9+：`py -3 --version`。
 - [ ] 二选一：拿到管理员发的 `group-<ver>.zip`，或从 GitHub Releases 下载了完整包 /
-  `lab-mcp-0.4.0.zip`。
+  `lab-mcp-0.5.0.zip`。
 - [ ] 解压后 `lab-mcp/` 与 `group/config.local.json` **平级**（group zip 已内置；
   公开包把管理员另发的 config 放进 `group/`）。
 
@@ -72,13 +72,14 @@ cd <解压目录>/lab-mcp
 bash install.sh --user <LAB_USER>
 ```
 
-安装器读取 `../group/config.local.json`、校验 `SHA256SUMS.txt`，生成 `mcp-config.json`。
+安装器读取 `../group/config.local.json`、校验 `SHA256SUMS.txt`，生成 `mcp-config.json`，
+并在 `~/.ssh/config` 写一个 `Host lab` 块（`-SshHost` 改名，`-NoSshConfig` 跳过）。
 配置里有 `workspace_root` 时会派生 `LAB_WORKSPACE`（个人工作区），`lab_job` 省略
 `cwd` 时默认用它。先确认版本：
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.4.0"}
+# {"name": "lab-mcp", "version": "0.5.0"}
 ```
 
 再把其中的 `mcpServers` 合并进客户端配置，重启客户端。
@@ -100,8 +101,8 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
   ConvertFrom-Json | ForEach-Object { $_.result.tools.name }
 ```
 
-期望七行：`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage` / `lab_exec` /
-`lab_put` / `lab_get`（开启 `LAB_ALLOW_SSH=1` 后第八行是 `lab_ssh`）。
+期望九行：`lab_workstation` / `lab_plan` / `lab_job` / `lab_usage` / `lab_exec` /
+`lab_put` / `lab_get` / `lab_ssh` / `lab_shell`（设 `LAB_DISABLE_SSH=1` 时只有前七个）。
 
 > Git Bash 会改写 `LAB_REMOTE_CLIENT`；请用 PowerShell，或加 `MSYS2_ENV_CONV_EXCL='*'`。
 
@@ -114,6 +115,12 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 > 用 `lab_exec` 跑 `print(12345)`，把退出码和输出原文报给我。
 
 成功标志：`state=done`、`exit_code=0`、`output` 含 `12345`。
+
+再试交互会话：
+
+> 用 `lab_shell` 开一个会话，发送 `echo shell-ok`，读输出，然后关闭。
+
+成功标志：`read` 的文本里有 `shell-ok`，`close` 返回 `closed: true`。
 
 再跑队列作业：
 
@@ -135,7 +142,8 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 | `lab_exec` | 同步跑短 Python | 默认 60s；超过 `wait_sec` 会返回 `job_id`，继续用 `lab_job` |
 | `lab_usage` | 用量/磁盘 | `scan=true` 很慢，别频繁扫 |
 | `lab_put` / `lab_get` | 工作区小文件（≤8MB） | 直连 SSH；只允许 `LAB_WORKSPACE` 下路径 |
-| `lab_ssh` | 原生一次性命令 | **默认关闭**；`LAB_ALLOW_SSH=1` 才出现 |
+| `lab_ssh` | 原生一次性命令 | **默认开启**；`LAB_DISABLE_SSH=1` 可关 |
+| `lab_shell` | tmux 持久会话 | open/send/read/close；适合交互和长任务 |
 
 ## 5. 最常见的 5 个错误
 
@@ -157,4 +165,4 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 
 另外：MATLAB 用 `labctl run matlab`；不要用共享账户跑个人任务；
 MCP 不能 sudo、不能恢复误删；文件只能读写个人工作区内 ≤8MB 的小文件。
-`lab_ssh` 默认关闭，开启后绕过 labd 策略与审计。
+`lab_ssh`/`lab_shell` 默认开启，绕过 labd 策略与审计；不需要时设 `LAB_DISABLE_SSH=1`。
