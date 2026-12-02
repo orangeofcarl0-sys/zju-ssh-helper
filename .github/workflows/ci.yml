@@ -35,12 +35,12 @@ jobs:
             throw "-Workspace override lost: $($mcp2.mcpServers.lab.env.LAB_WORKSPACE)"
           }
           $dry = .\lab-mcp\install.ps1 -User test -Config $cfg `
-            -Dest (Join-Path $env:RUNNER_TEMP 'lab-mcp-dry') -SshHost ci-lab -DryRun 2>&1 | Out-String
+            -Dest (Join-Path $env:RUNNER_TEMP 'lab-mcp-dry') -SshHost ci-lab -DryRun *>&1 | Out-String
           if ($dry -notmatch '(?m)^Host ci-lab' -or $dry -notmatch 'ServerAliveInterval 15') {
             throw "ssh config block missing from dry-run:`n$dry"
           }
           $drySkipped = .\lab-mcp\install.ps1 -User test -Config $cfg `
-            -Dest (Join-Path $env:RUNNER_TEMP 'lab-mcp-dry2') -SshHost ci-lab -NoSshConfig -DryRun 2>&1 | Out-String
+            -Dest (Join-Path $env:RUNNER_TEMP 'lab-mcp-dry2') -SshHost ci-lab -NoSshConfig -DryRun *>&1 | Out-String
           if ($drySkipped -match 'Host ci-lab') { throw '-NoSshConfig still printed a Host block' }
 
   labd-tests:
