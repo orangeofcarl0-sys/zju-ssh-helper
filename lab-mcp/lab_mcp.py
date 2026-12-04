@@ -35,7 +35,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "lab-mcp", "version": "0.6.0"}
+SERVER_INFO = {"name": "lab-mcp", "version": "0.6.1"}
 
 MAX_EXEC_CODE = 4000          # labd policy max_arg_len is 4096
 MAX_EXEC_OUTPUT = 16000
@@ -278,6 +278,10 @@ def build_instructions() -> str:
         f"- lab_put/lab_get 用于个人工作区内的小文件（默认 ≤{xfer_limit_mb()}MB）；"
         "它们直连 SSH，不经 labd 审计。",
         "  长脚本先 lab_put 成 .py，再用 lab_exec/lab_job 运行。",
+        "- Windows GUI/COM 程序（SolidWorks 等）需要交互式桌面，不能用 lab_exec/lab_ssh"
+        "（labrunner 在 session 0）；这类任务由交互式 worker（labctl run ps/exe）执行，"
+        "或联系管理员。",
+        "- 不要为让 labrunner 启动 GUI 程序去改 DCOM 权限；权限不等于桌面。",
         "- argv、cwd、env 都会进入审计；不要放私钥、密码或 token。",
     ]
     if allow_ssh():

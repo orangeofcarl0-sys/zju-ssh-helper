@@ -13,7 +13,7 @@
 > **不想照着做？** 把 [`ONBOARDING-PROMPT.md`](ONBOARDING-PROMPT.md) 里的 prompt
 > 粘给你的 agent，它会按同样的步骤执行并给你验收表。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.6.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.6.1` / `labd 0.1.0`）。
 
 ---
 
@@ -109,7 +109,7 @@ Test-NetConnection <LAB_HOST> -Port 2222 -InformationLevel Quiet
 
 1. 打开 [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)；
 2. 下载完整包 `zju-ssh-helper-vYYYY.MM.DD.zip`（含 `lab-mcp/` 和 `docs/`），
-   或只下载 `lab-mcp-0.6.0.zip`；
+   或只下载 `lab-mcp-0.6.1.zip`；
 3. 解压到独立目录；
 4. 向管理员私下要 `config.local.json`，放到与 `lab-mcp/` **平级**的 `group/`：
 
@@ -307,7 +307,8 @@ bash install.sh --user <LAB_USER>
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
 ```
 
-应输出 `{"name": "lab-mcp", "version": "0.6.0"}`。低于 0.6.0 的包没有 lab_shell/直连默认，
+应输出 `{"name": "lab-mcp", "version": "0.6.1"}`。低于 0.6.1 的包没有 GUI/COM
+边界提示（SolidWorks 等需交互式会话）；0.6.0 已有 `lab_shell`/直连默认。
 建议回 §1.5 换新版。
 
 不要：
@@ -528,7 +529,7 @@ Block 规则。工作站有 `LAB-ClashSSHGuard` 自动处理；复发时让管�
 
 1. 先跑 §7 本地自测；
 2. 自测过了但没有：配置语法/路径错，或没重启客户端；
-3. Codex 报 `timed out awaiting tools/list` → 版本低于 0.3.0（当前应使用 0.6.0）。
+3. Codex 报 `timed out awaiting tools/list` → 版本低于 0.3.0（当前应使用 0.6.1）。
 
 ### F6 作业立刻 failed
 

@@ -5,7 +5,7 @@
 > **完整步骤**：[`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
 > **字段/排错**：[`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.6.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.6.1` / `labd 0.1.0`）。
 
 ## 0. 先确认
 
@@ -14,7 +14,7 @@
 - [ ] Windows 有 `ssh.exe`：`ssh -V`。
 - [ ] 有 Python 3.9+：`py -3 --version`。
 - [ ] 二选一：拿到管理员发的 `group-<ver>.zip`，或从 GitHub Releases 下载了完整包 /
-  `lab-mcp-0.6.0.zip`。
+  `lab-mcp-0.6.1.zip`。
 - [ ] 解压后 `lab-mcp/` 与 `group/config.local.json` **平级**（group zip 已内置；
   公开包把管理员另发的 config 放进 `group/`）。
 
@@ -79,7 +79,7 @@ bash install.sh --user <LAB_USER>
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.6.0"}
+# {"name": "lab-mcp", "version": "0.6.1"}
 ```
 
 再把其中的 `mcpServers` 合并进客户端配置，重启客户端。

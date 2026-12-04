@@ -7,7 +7,7 @@
 > **配套**：逐步手册 [`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
 > 字段/排错 [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.6.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.6.1`）。
 
 ---
 
@@ -112,7 +112,7 @@ lab_mcp.py 路径   : <安装后的绝对路径，例如 C:/Users/<我>/AppData/
 并在 ~/.ssh/config 写一个 Host lab 块（已有同名 Host 会中止；可用 -NoSshConfig 跳过）。
 然后运行：
   py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-  - 必须输出 0.6.0 或更新。低于 0.6.0 没有 lab_shell/直连默认，停下来告诉我换新版。
+  - 必须输出 0.6.1 或更新。低于 0.6.1 没有 lab_shell/直连默认，停下来告诉我换新版。
   - 同时确认文件能被 py -3 执行：把阶段 6 的 tools/list 请求粘进 stdin，
     能返回 JSON 即算通过（lab_mcp.py 没有 --help，直接运行会等 stdin）。
 
@@ -225,7 +225,7 @@ group/config.local.json <已内置 / 由管理员单独发到该目录>。我用
 3. ssh-keyscan 核对主机指纹，不一致立即停止；一致再用 accept-new 写 known_hosts
 4. 两次验证：echo LAB_OK; id  和  labd-client --call hello '{}'，都要带 -o BatchMode=yes
 5. 先跑 lab-mcp/install.ps1（读 config.local.json），确认 LAB_WORKSPACE 已生成，
-   再确认 lab_mcp.py 版本 >= 0.6.0
+   再确认 lab_mcp.py 版本 >= 0.6.1
 6. 本地自测 tools/list 出九个工具、lab_workstation 出 <WORKSTATION>-labrunner，
    再跑一次 lab_exec 的 print(12345) 和 lab_shell 的 echo shell-ok
 7. 最后写客户端配置，并给我一张验收表：哪步通过、证据是什么、哪步没做

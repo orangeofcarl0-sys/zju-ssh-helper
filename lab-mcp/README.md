@@ -44,14 +44,14 @@
 
 ```bash
 python3 lab_mcp.py --version
-# {"name": "lab-mcp", "version": "0.6.0"}
+# {"name": "lab-mcp", "version": "0.6.1"}
 ```
 
 ---
 
 ## 安装器
 
-从 GitHub Releases 下载 `lab-mcp-0.6.0.zip`（或完整包），解压后进入 `lab-mcp/`。
+从 GitHub Releases 下载 `lab-mcp-0.6.1.zip`（或完整包），解压后进入 `lab-mcp/`。
 组员还需要 `group/config.local.json`（管理员私下发；`group-<ver>.zip` 已内置）。
 
 安装器默认读 `lab-mcp/` **上一级**的 `group/`，所以解压后的布局必须是：
@@ -119,7 +119,7 @@ bash install.sh --user <LAB_USER> --workspace '<DATA_ROOT_WIN>\<LAB_USER>'
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.6.0"}
+# {"name": "lab-mcp", "version": "0.6.1"}
 ```
 
 `-DryRun` / `--dry-run` 只打印将写入的配置，不落盘。

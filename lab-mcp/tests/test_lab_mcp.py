@@ -487,6 +487,8 @@ class LabMcpTests(unittest.TestCase):
         instructions = response["result"]["instructions"]
         self.assertIn("lab_ssh / lab_shell 默认启用", instructions)
         self.assertIn("lab_shell", instructions)
+        self.assertIn("GUI/COM", instructions)
+        self.assertIn("session 0", instructions)
 
     # ---------- lab_shell ----------
     def test_lab_shell_open(self):

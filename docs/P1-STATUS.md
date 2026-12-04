@@ -5,7 +5,7 @@
 > [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)；身份策略见
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)。
 >
-> 版本：`labd 0.1.0` / `lab-mcp 0.6.0` / 客户端 `v1.5.1`。
+> 版本：`labd 0.1.0` / `lab-mcp 0.6.1` / 客户端 `v1.5.1`。
 > 本页中的主机、账户、路径均用占位符；真实值只在私有 `group/`。
 
 ---
@@ -23,11 +23,12 @@
 | MATLAB | 在 `labrunner` 下挂起（许可证绑定管理员交互账户）；`labctl run matlab` 转发到 legacy worker，实测 `matlab-ok` |
 | 连续作业/自愈 | 任务指向 `lab-exec-launcher.ps1`；连续两个 Python 作业（111/222）均 `done`，任务保持 `Running` |
 | SSH 传输 | Windows `ssh -N -L <动态空闲端口>:/run/labd-exec/exec.sock` → WSL Unix socket → labd（端口每次连接现选） |
-| MCP MVP | `lab-mcp/`（0.2.0 基线；0.3.0 工作区；0.4.0 扩工具；0.5.0 直连 + `lab_shell`，0.6.0 `win_argv`）；`initialize` / `tools/list` / 工具调用 |
+| MCP MVP | `lab-mcp/`（0.2.0 基线；0.3.0 工作区；0.4.0 扩工具；0.5.0 直连 + `lab_shell`，0.6.0 `win_argv`，0.6.1 GUI/COM 边界）；`initialize` / `tools/list` / 工具调用 |
 | MCP 工作区上下文 | 0.3.0：`initialize.instructions` 带个人工作区；`lab_job` 省略 `cwd` 时默认 `LAB_WORKSPACE`，`project_id` 按工作区首段推断 |
 | MCP 扩展工具 | 0.4.0：`lab_exec`、`lab_put`/`lab_get`、可选 `lab_ssh`；`labd status` 增 `python_base`；实测 put→exec→get 与中文输出 |
 | 直连与文件夹 | 0.5.0：`lab_ssh` 默认开启，新增 `lab_shell`（tmux）；安装器写 `~/.ssh/config` 的 `Host lab`；`LAB_DISABLE_SSH=1` 收紧；SSHFS/rsync 文档化 |
 | Windows 命令 | 0.6.0：`lab_exec.win_argv`，以 `labrunner` 非管理员运行 Windows CLI；实测 cmd/PowerShell/exit code；机器级安装仍归管理员 |
+| GUI/COM 边界 | 0.6.1：`initialize.instructions` 明确 SolidWorks 等 GUI COM 需交互式会话；labrunner session 0 不可用；实测 legacy worker + 补丁脚本打开总装 `OpenDoc6` 0/0、22 引用 0 缺失 |
 | 兜底管理员 | 随机密码（DPAPI 封存）、需要密码、登录界面隐藏 |
 | 权限 | `labexec` 系统账户 + 强制命令；`labrunner` 非管理员 + SeBatchLogonRight |
 
@@ -58,7 +59,7 @@
 
 ## 3. 单仓库与公开计划
 
-- `lab-mcp/` 顶层化（与 `client/` 平级），版本 **0.6.0**：`LAB_HOST`/`LAB_USER`/`LAB_KEY`
+- `lab-mcp/` 顶层化（与 `client/` 平级），版本 **0.6.1**：`LAB_HOST`/`LAB_USER`/`LAB_KEY`
   必填，`LAB_WORKSPACE`/`LAB_PYTHON`/`LAB_DISABLE_SSH`/`LAB_XFER_MB` 可选；
   代码里不再有真实地址/账户/密钥路径。
 - 私有信息收进 `group/`（gitignore）：真实 host/port、精确 denylist、运维记录；

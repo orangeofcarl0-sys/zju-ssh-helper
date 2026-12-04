@@ -9,7 +9,7 @@
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)；
 > 管理员操作见 [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.6.0` / `labd 0.1.0`）。字段与行为以代码为准；
+> **最后核对**：2026-12-02（`lab-mcp 0.6.1` / `labd 0.1.0`）。字段与行为以代码为准；
 > 本文与代码不一致时，先改本文。
 
 ---
@@ -608,6 +608,11 @@ scp -r lab:"/mnt/d/<DATA_ROOT>/<你>/out" .\out
   `/mnt/c/.../cmd.exe` 会报 `Exec format error`；这是有意的安全边界，不要打开。
 - MATLAB 工具盒/许可证类安装仍走管理员。
 
+**GUI/COM（SolidWorks 等）**：需要交互式桌面，不能用 `lab_exec`/`lab_ssh`
+（`labrunner` 在 session 0）。走交互式 worker：
+`labctl run ps "& '<script.ps1>'"`，或找管理员。DCOM 权限不是桌面；
+不要为 `labrunner` 开 DCOM 激活权限。`initialize.instructions` 已写明这条边界。
+
 需要机器级软件时，把名称、版本、用途、许可证发给管理员；由管理员在 RDP/控制台
 安装，或放进 `Public/Tools` 作为共享便携版。后续 `labops` 会把这类操作做成
 “申请 → 审批 → 执行 → 审计”的固定流程。
@@ -808,7 +813,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o StrictHostKeyChecking=acce
 1. 先跑本地 stdio 自测（见手册 §7）——自测不过，客户端怎么配都没用；
 2. 自测过了但没有：配置语法/路径错，或**没重启客户端**；
 3. Codex 报 `timed out awaiting tools/list after 30s`：确认 `lab_mcp.py` ≥ 0.3.0
-   （当前 0.6.0）；
+   （当前 0.6.1）；
 4. 只看到 7 个工具、没有 `lab_ssh`/`lab_shell`：检查是否设了
    `LAB_DISABLE_SSH=1`；
 5. 仍不通：临时设 `LAB_MCP_DEBUG=<日志路径>` 抓 JSON-RPC 帧，复现后移除。
@@ -986,7 +991,7 @@ ssh-keygen -R "[<LAB_HOST>]:2222"
 
 ## 附录 C：版本与更新
 
-- 当前 `lab_mcp.py` 版本：`0.6.0`（`lab_mcp.py --version` 可查）；
+- 当前 `lab_mcp.py` 版本：`0.6.1`（`lab_mcp.py --version` 可查）；
 - 更新：下载新 Release（或换新 zip）→ 重跑 `lab-mcp/install.ps1` / `install.sh` → 重启客户端；
 - 旧文件会备份成 `.bak-<时间戳>`；
 - 0.3.0：`initialize` 带工作区说明；`lab_job` 省略 `cwd` 时默认用 `LAB_WORKSPACE`；
@@ -996,6 +1001,8 @@ ssh-keygen -R "[<LAB_HOST>]:2222"
   `~/.ssh/config` 的 `Host lab`；`LAB_DISABLE_SSH=1` 可回到纯 labd 模式；
 - 0.6.0：`lab_exec` 新增 `win_argv`，以 `labrunner` 非管理员运行 Windows 命令；
   文档补充 Python 包装到工作区、便携软件与机器级安装的边界；
+- 0.6.1：`initialize.instructions` 增加 GUI/COM 边界（SolidWorks 等需交互式会话，
+  `labrunner` session 0 不可用）；补充 interactive worker 的用法；
 - 工具 schema 变更会升 minor 并在组内公告；不要回滚到来源不明的旧包。
 
 ## 附录 D：客户端配置模板

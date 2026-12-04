@@ -83,7 +83,7 @@ bash install.sh --user <你的Linux用户名>       # macOS / Linux
 
 1. 打开
    [Releases](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)，
-   下载 `zju-ssh-helper-vYYYY.MM.DD.zip`（工具 + 文档）或 `lab-mcp-0.6.0.zip`
+   下载 `zju-ssh-helper-vYYYY.MM.DD.zip`（工具 + 文档）或 `lab-mcp-0.6.1.zip`
    （只要 MCP）。
 2. 解压到独立目录，把 `config.local.json` 放到与 `lab-mcp/` **平级**的 `group/`：
 
@@ -252,4 +252,4 @@ bash lab/deploy/install-wsl.sh --dry-run --admin-user <你>   # 安装前先看�
 
 ---
 
-*当前客户端版本 v1.5.1 · 工作站 labd 0.1.0 · lab-mcp 0.6.0*
+*当前客户端版本 v1.5.1 · 工作站 labd 0.1.0 · lab-mcp 0.6.1*
