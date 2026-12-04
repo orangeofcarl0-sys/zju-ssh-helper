@@ -277,14 +277,39 @@ class LabMcpTests(unittest.TestCase):
         self.assertEqual(submit["cwd"], r"D:\lab-data\lzy")
         self.assertNotIn("project_id", submit)
 
+    def test_lab_exec_win_argv(self):
+        self.set_workspace()
+        os.environ["LAB_PYTHON"] = r"D:\Python\python.exe"
+        calls = []
+        with mock.patch.object(self.mod, "remote_call", side_effect=self._fake_exec_rpc(calls)):
+            result = self.mod.call_tool(
+                "lab_exec", {"win_argv": ["cmd.exe", "/c", "ver"]}
+            )
+        payload = tool_payload(result)
+        self.assertFalse(result["isError"], payload)
+        self.assertEqual(payload["state"], "done")
+        submit = calls[0][1]
+        self.assertEqual(submit["argv"][0], r"D:\Python\python.exe")
+        self.assertEqual(submit["argv"][1], "-c")
+        wrapper = submit["argv"][2]
+        self.assertIn("subprocess.run(argv", wrapper)
+        self.assertIn("'cmd.exe'", wrapper)
+        self.assertIn("'/c'", wrapper)
+        self.assertIn("'ver'", wrapper)
+        self.assertEqual(submit["cwd"], r"D:\lab-data\lzy")
+
     def test_lab_exec_rejects_both_and_neither(self):
         with mock.patch.object(self.mod, "remote_call") as call:
             both = self.mod.call_tool(
                 "lab_exec", {"code": "print(1)", "argv": ["python", "-V"]}
             )
+            win_both = self.mod.call_tool(
+                "lab_exec", {"argv": ["python", "-V"], "win_argv": ["cmd.exe", "/c", "ver"]}
+            )
             neither = self.mod.call_tool("lab_exec", {})
         call.assert_not_called()
         self.assertIn("只能给一个", tool_payload(both)["error"])
+        self.assertIn("只能给一个", tool_payload(win_both)["error"])
         self.assertIn("必须提供", tool_payload(neither)["error"])
 
     def test_lab_exec_rejects_long_code(self):

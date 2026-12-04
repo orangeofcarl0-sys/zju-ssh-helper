@@ -9,7 +9,7 @@
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)；
 > 管理员操作见 [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.5.0` / `labd 0.1.0`）。字段与行为以代码为准；
+> **最后核对**：2026-12-02（`lab-mcp 0.6.0` / `labd 0.1.0`）。字段与行为以代码为准；
 > 本文与代码不一致时，先改本文。
 
 ---
@@ -292,7 +292,7 @@
 
 ### 2.4 `lab_exec`
 
-同步跑一个**短 Python 作业**。内部是 `submit` + `job.wait` + `job.logs`，
+同步跑一个**短作业**。内部是 `submit` + `job.wait` + `job.logs`，
 仍然走 labd 的策略、队列、超时和审计；只是默认用 `interactive` 类别，
 并在 `wait_sec` 内直接把结果返回。
 
@@ -300,8 +300,9 @@
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `code` | 二选一 | Python 源码，≤4000 字符；解释器由 `LAB_PYTHON` 或 `labd status.python_base` 提供 |
-| `argv` | 二选一 | 完整命令数组；`argv[0]` 必须是允许的 Python/conda 解释器 |
+| `code` | 三选一 | Python 源码，≤4000 字符；解释器由 `LAB_PYTHON` 或 `labd status.python_base` 提供 |
+| `argv` | 三选一 | 完整命令数组；`argv[0]` 必须是允许的 Python/conda 解释器 |
+| `win_argv` | 三选一 | Windows 命令数组，如 `["cmd.exe","/c","ipconfig"]`；以 `labrunner` 非管理员执行，无 GUI/UAC |
 | `cwd` | 否 | Windows 绝对路径；省略时用 `LAB_WORKSPACE` |
 | `timeout_sec` | 否 | 1–300，默认 60；执行器到点杀进程树 |
 | `wait_sec` | 否 | 1–300，默认 `timeout_sec+5`；超过就先返回 `job_id` |
@@ -311,6 +312,14 @@
 
 ```json
 {"code": "import os; print(os.getcwd()); print(sorted(os.listdir('.'))[:10])"}
+```
+
+示例（Windows 命令）：
+
+```json
+{"win_argv": ["cmd.exe", "/c", "ver"]}
+{"win_argv": ["powershell.exe", "-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"]}
+{"win_argv": ["nvidia-smi.exe", "--query-gpu=name,memory.used", "--format=csv,noheader"]}
 ```
 
 返回：
@@ -330,7 +339,9 @@
 
 规则：
 
-- **它不是 shell**：`kind` 固定 `python`，`cmd.exe`/`bash` 会被 labd 拒绝。
+- `lab_exec` 提交的 `kind` 仍是 `python`，`argv[0]` 必须是 Python；
+  `win_argv` 会包一层 Python `subprocess`，以 `labrunner` 身份运行目标 Windows 命令。
+- `win_argv` **不是提权**：没有管理员、没有 GUI/UAC；机器级安装仍要找管理员。
 - `state=done` 表示退出码 0；`failed` 看 `exit_code` 和 `output`；`timeout` 时
   `exit_code` 可能为 `null`。
 - `timed_out=true` 只表示**本地等够了**，作业仍在跑；用 `lab_job get/logs` 继续跟，
@@ -571,6 +582,36 @@ scp -r lab:"/mnt/d/<DATA_ROOT>/<你>/out" .\out
 - 传完用 `lab_get`/`lab_job` 或 `ssh lab ls` 核对文件数和大小；
 - 数据集用 rsync/tar，代码目录用 SSHFS 或 git，不要用 `lab_put` 逐文件搬。
 
+### 3.7 Windows 命令与安装软件
+
+**能做什么**
+
+- 跑 Windows CLI：`lab_exec` 的 `win_argv`，身份是 `cydlab\labrunner`，非管理员、无 GUI。
+  适合 `cmd.exe`、`powershell.exe`、`nvidia-smi.exe`、便携版 CLI、批处理脚本。
+- 装 Python 包到**自己的工作区**：
+
+  ```json
+  {"code": "import subprocess,sys; t=r'<LAB_WORKSPACE>\\pylibs'; p=subprocess.run([sys.executable,'-m','pip','install','--target',t,'numpy'],capture_output=True,text=True); print(p.stdout); print(p.stderr); sys.exit(p.returncode)", "timeout_sec": 300}
+  ```
+
+  之后用 `env={"PYTHONPATH":"<LAB_WORKSPACE>\\pylibs"}` 或在代码里
+  `sys.path.insert(0, ...)` 导入。大包用 `lab_job` 给更长 `timeout_sec`。
+- 装便携软件：下载/解压到 `<LAB_WORKSPACE>\tools\...`，用 `win_argv` 直接跑。
+
+**不能做什么**
+
+- **不要 `pip install --user`**：`labrunner` 是共享账户，`--user` 会装进
+  它的 `%APPDATA%\Python\...`，影响所有成员的作业。
+- 不能做机器级安装：MSI/驱动/服务/计划任务/防火墙规则需要管理员和交互桌面；
+  `winget` 在 `labrunner` 的 PATH 里也没有，UAC 也无法确认。
+- `lab_ssh`/`lab_shell` 不能跑 Windows exe：工作站 WSL interop 已关闭，
+  `/mnt/c/.../cmd.exe` 会报 `Exec format error`；这是有意的安全边界，不要打开。
+- MATLAB 工具盒/许可证类安装仍走管理员。
+
+需要机器级软件时，把名称、版本、用途、许可证发给管理员；由管理员在 RDP/控制台
+安装，或放进 `Public/Tools` 作为共享便携版。后续 `labops` 会把这类操作做成
+“申请 → 审批 → 执行 → 审计”的固定流程。
+
 ---
 
 ## 4. 安全与隐私
@@ -767,7 +808,7 @@ ssh -p 2222 -i "$env:USERPROFILE\.ssh\lab_ed25519" -o StrictHostKeyChecking=acce
 1. 先跑本地 stdio 自测（见手册 §7）——自测不过，客户端怎么配都没用；
 2. 自测过了但没有：配置语法/路径错，或**没重启客户端**；
 3. Codex 报 `timed out awaiting tools/list after 30s`：确认 `lab_mcp.py` ≥ 0.3.0
-   （当前 0.5.0）；
+   （当前 0.6.0）；
 4. 只看到 7 个工具、没有 `lab_ssh`/`lab_shell`：检查是否设了
    `LAB_DISABLE_SSH=1`；
 5. 仍不通：临时设 `LAB_MCP_DEBUG=<日志路径>` 抓 JSON-RPC 帧，复现后移除。
@@ -945,7 +986,7 @@ ssh-keygen -R "[<LAB_HOST>]:2222"
 
 ## 附录 C：版本与更新
 
-- 当前 `lab_mcp.py` 版本：`0.5.0`（`lab_mcp.py --version` 可查）；
+- 当前 `lab_mcp.py` 版本：`0.6.0`（`lab_mcp.py --version` 可查）；
 - 更新：下载新 Release（或换新 zip）→ 重跑 `lab-mcp/install.ps1` / `install.sh` → 重启客户端；
 - 旧文件会备份成 `.bak-<时间戳>`；
 - 0.3.0：`initialize` 带工作区说明；`lab_job` 省略 `cwd` 时默认用 `LAB_WORKSPACE`；
@@ -953,6 +994,8 @@ ssh-keygen -R "[<LAB_HOST>]:2222"
   可选 `lab_ssh`；`labd status` 增加 `python_base`；
 - 0.5.0：`lab_ssh` 默认开启，新增 `lab_shell`（tmux 会话）；安装器写
   `~/.ssh/config` 的 `Host lab`；`LAB_DISABLE_SSH=1` 可回到纯 labd 模式；
+- 0.6.0：`lab_exec` 新增 `win_argv`，以 `labrunner` 非管理员运行 Windows 命令；
+  文档补充 Python 包装到工作区、便携软件与机器级安装的边界；
 - 工具 schema 变更会升 minor 并在组内公告；不要回滚到来源不明的旧包。
 
 ## 附录 D：客户端配置模板

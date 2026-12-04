@@ -35,7 +35,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "lab-mcp", "version": "0.5.0"}
+SERVER_INFO = {"name": "lab-mcp", "version": "0.6.0"}
 
 MAX_EXEC_CODE = 4000          # labd policy max_arg_len is 4096
 MAX_EXEC_OUTPUT = 16000
@@ -584,8 +584,9 @@ TOOLS = [
     {
         "name": "lab_exec",
         "description": (
-            "同步执行一个短 Python 作业，返回退出码与输出。走 labd 队列/策略/审计；"
-            "code 与 argv 二选一，省略 cwd 时用 LAB_WORKSPACE。"
+            "同步执行一个短作业，返回退出码与输出。走 labd 队列/策略/审计；"
+            "code / argv / win_argv 三选一，省略 cwd 时用 LAB_WORKSPACE。"
+            "win_argv 用来跑 Windows 命令，以 labrunner 非管理员身份执行（无 GUI/UAC）。"
             "超过 wait_sec 仍未完成会返回 job_id，可继续用 lab_job 查询。"
         ),
         "inputSchema": {
@@ -593,13 +594,23 @@ TOOLS = [
             "properties": {
                 "code": {
                     "type": "string",
-                    "description": "Python 源码（≤4000 字符）；与 argv 二选一。",
+                    "description": "Python 源码（≤4000 字符）；与 argv/win_argv 三选一。",
                 },
                 "argv": {
                     "type": "array",
                     "items": {"type": "string"},
                     "minItems": 1,
                     "description": "完整命令数组；argv[0] 必须是允许的 Python 解释器。",
+                },
+                "win_argv": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "description": (
+                        "Windows 命令数组（如 ['cmd.exe','/c','ipconfig']）；"
+                        "以 labrunner 非管理员运行，无 GUI/UAC。"
+                    ),
                 },
                 "cwd": {
                     "type": "string",
@@ -720,11 +731,31 @@ def _stderr_text(res: Dict[str, Any]) -> str:
     return (res.get("stderr") or b"").decode("utf-8", "replace").strip()[:500]
 
 
+def _win_wrapper(win_argv: List[str]) -> str:
+    """Python wrapper that runs a Windows argv as labrunner and forwards output."""
+    return (
+        "import subprocess, sys\n"
+        f"argv = {win_argv!r}\n"
+        "try:\n"
+        "    p = subprocess.run(argv, capture_output=True, text=True, errors='replace')\n"
+        "except Exception as exc:\n"
+        "    print(f'{type(exc).__name__}: {exc}', file=sys.stderr)\n"
+        "    sys.exit(127)\n"
+        "sys.stdout.write(p.stdout or '')\n"
+        "sys.stderr.write(p.stderr or '')\n"
+        "sys.exit(p.returncode)\n"
+    )
+
+
 def call_exec(args: Dict[str, Any]) -> Dict[str, Any]:
     code = args.get("code")
     argv = args.get("argv")
-    if code is not None and argv is not None:
-        raise LabError("code 与 argv 只能给一个")
+    win_argv = args.get("win_argv")
+    provided = [v for v in (code, argv, win_argv) if v is not None]
+    if not provided:
+        raise LabError("必须提供 code、argv 或 win_argv 之一")
+    if len(provided) > 1:
+        raise LabError("code / argv / win_argv 只能给一个")
     if code is not None:
         if not isinstance(code, str) or not code.strip():
             raise LabError("code 必须是非空字符串")
@@ -737,8 +768,27 @@ def call_exec(args: Dict[str, Any]) -> Dict[str, Any]:
         if not interpreter:
             raise LabError("无法确定 Python 解释器：请设置 LAB_PYTHON，或改用 argv 显式指定")
         argv = [interpreter, "-c", code]
+    elif win_argv is not None:
+        if (
+            not isinstance(win_argv, list)
+            or not win_argv
+            or not all(isinstance(a, str) and a for a in win_argv)
+        ):
+            raise LabError("win_argv 必须是非空字符串数组")
+        if len(win_argv) > 32:
+            raise LabError("win_argv 参数过多（≤32）")
+        wrapper = _win_wrapper(win_argv)
+        if len(wrapper) > MAX_EXEC_CODE:
+            raise LabError(
+                f"win_argv 组合后超过 {MAX_EXEC_CODE} 字符；"
+                "请写成 .py 文件再用 argv 运行"
+            )
+        interpreter = python_base()
+        if not interpreter:
+            raise LabError("无法确定 Python 解释器：请设置 LAB_PYTHON，或改用 argv 显式指定")
+        argv = [interpreter, "-c", wrapper]
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
-        raise LabError("必须提供 code 或非空 argv 字符串数组")
+        raise LabError("必须提供 code、argv 或 win_argv")
 
     job: Dict[str, Any] = {"kind": "python", "argv": argv, "class": "interactive"}
     if args.get("cwd") is not None:

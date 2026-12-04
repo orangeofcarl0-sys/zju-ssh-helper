@@ -44,14 +44,14 @@
 
 ```bash
 python3 lab_mcp.py --version
-# {"name": "lab-mcp", "version": "0.5.0"}
+# {"name": "lab-mcp", "version": "0.6.0"}
 ```
 
 ---
 
 ## 安装器
 
-从 GitHub Releases 下载 `lab-mcp-0.5.0.zip`（或完整包），解压后进入 `lab-mcp/`。
+从 GitHub Releases 下载 `lab-mcp-0.6.0.zip`（或完整包），解压后进入 `lab-mcp/`。
 组员还需要 `group/config.local.json`（管理员私下发；`group-<ver>.zip` 已内置）。
 
 安装器默认读 `lab-mcp/` **上一级**的 `group/`，所以解压后的布局必须是：
@@ -119,7 +119,7 @@ bash install.sh --user <LAB_USER> --workspace '<DATA_ROOT_WIN>\<LAB_USER>'
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.5.0"}
+# {"name": "lab-mcp", "version": "0.6.0"}
 ```
 
 `-DryRun` / `--dry-run` 只打印将写入的配置，不落盘。
@@ -181,7 +181,7 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 | `lab_workstation` | 队列、执行器、GPU、磁盘状态 | labd |
 | `lab_plan` | 本机还是工作站执行（含 RPC `assess`） | labd |
 | `lab_job` | `submit` / `list` / `get` / `logs` / `cancel` | labd |
-| `lab_exec` | 同步执行一条短 Python 作业，直接返回退出码与输出 | labd |
+| `lab_exec` | 同步执行短作业（Python 或 Windows 命令），直接返回退出码与输出 | labd |
 | `lab_usage` | 成员/项目用量与磁盘余量 | labd |
 | `lab_put` | 把 ≤8MB 的小文件写入个人工作区 | SSH |
 | `lab_get` | 读回个人工作区内的小文件 | SSH |
@@ -190,8 +190,16 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 
 `lab_exec` 是 `lab_job submit` + `job.wait` + `job.logs` 的封装：仍然走 labd 的
 策略、队列、超时和审计，只是默认 `class=interactive`、`timeout_sec=60`，
-并在 `wait_sec` 内直接把结果返回。`code`（Python 源码，≤4000 字符）与 `argv`
-二选一；长脚本先用 `lab_put` 写成 `.py`，再用 `argv` 运行。
+并在 `wait_sec` 内直接把结果返回。`code`（Python 源码，≤4000 字符）、`argv`
+（Python 解释器）、`win_argv`（Windows 命令）三选一；长脚本先用 `lab_put`
+写成 `.py`，再用 `argv` 运行。
+
+`win_argv` 以 `labrunner` **非管理员**身份运行，适合 `cmd.exe`、`powershell.exe`、
+`nvidia-smi.exe` 和便携 CLI；没有 GUI/UAC，机器级安装仍然要找管理员：
+
+```json
+{"win_argv": ["cmd.exe", "/c", "ver"]}
+```
 
 `lab_put` / `lab_get` / `lab_ssh` / `lab_shell` 不经 labd：它们用成员自己的
 Linux 账户直连 SSH。`lab_put`/`lab_get` 只允许 `LAB_WORKSPACE` 下的路径
@@ -234,5 +242,5 @@ python -m unittest discover -s tests -v
 测试覆盖 `initialize`（工作区/直连说明）、`tools/list`（9 个默认工具、
 `LAB_DISABLE_SSH` 开关、`job` schema）、`--version`、缺 env、
 `lab_job submit` 的默认 `cwd`/`project_id` 注入与显式值优先级，
-`lab_exec`/`lab_put`/`lab_get`/`lab_ssh` 的参数与路径边界，
+`lab_exec`（含 `win_argv` 包装）、`lab_put`/`lab_get`/`lab_ssh` 的参数与路径边界，
 以及 `lab_shell` 的 open/send/read/list/close 与会话名校验。

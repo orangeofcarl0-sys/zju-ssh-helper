@@ -5,7 +5,7 @@
 > **完整步骤**：[`MCP-ONBOARDING-MANUAL.md`](MCP-ONBOARDING-MANUAL.md)；
 > **字段/排错**：[`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)。
 >
-> **最后核对**：2026-12-02（`lab-mcp 0.5.0` / `labd 0.1.0`）。
+> **最后核对**：2026-12-02（`lab-mcp 0.6.0` / `labd 0.1.0`）。
 
 ## 0. 先确认
 
@@ -14,7 +14,7 @@
 - [ ] Windows 有 `ssh.exe`：`ssh -V`。
 - [ ] 有 Python 3.9+：`py -3 --version`。
 - [ ] 二选一：拿到管理员发的 `group-<ver>.zip`，或从 GitHub Releases 下载了完整包 /
-  `lab-mcp-0.5.0.zip`。
+  `lab-mcp-0.6.0.zip`。
 - [ ] 解压后 `lab-mcp/` 与 `group/config.local.json` **平级**（group zip 已内置；
   公开包把管理员另发的 config 放进 `group/`）。
 
@@ -79,7 +79,7 @@ bash install.sh --user <LAB_USER>
 
 ```powershell
 py -3 "$env:LOCALAPPDATA\lab-mcp\lab_mcp.py" --version
-# {"name": "lab-mcp", "version": "0.5.0"}
+# {"name": "lab-mcp", "version": "0.6.0"}
 ```
 
 再把其中的 `mcpServers` 合并进客户端配置，重启客户端。
@@ -122,6 +122,12 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 
 成功标志：`read` 的文本里有 `shell-ok`，`close` 返回 `closed: true`。
 
+再跑一条 Windows 命令：
+
+> 用 `lab_exec` 的 `win_argv` 跑 `["cmd.exe","/c","ver"]`，报退出码和输出。
+
+成功标志：`state=done`、`exit_code=0`、输出含 Windows 版本。
+
 再跑队列作业：
 
 > 用 `lab_job` 提交一个 python 作业：`kind=python`，
@@ -139,7 +145,7 @@ $env:LAB_WORKSPACE='<DATA_ROOT_WIN>\<LAB_USER>'
 | `lab_workstation` | 队列/执行器/GPU/磁盘 | 提交前先看；`workers=[]` 说明执行器没连上 |
 | `lab_plan` | 本机还是远端 | `placement=remote` 才提交；`local` 就在本机跑 |
 | `lab_job` | 提交/查询/日志/取消 | 作业 JSON 用 Windows 路径；设置 `timeout_sec` |
-| `lab_exec` | 同步跑短 Python | 默认 60s；超过 `wait_sec` 会返回 `job_id`，继续用 `lab_job` |
+| `lab_exec` | 同步跑短作业（Python/`win_argv`） | 默认 60s；Windows 命令以 labrunner 非管理员运行 |
 | `lab_usage` | 用量/磁盘 | `scan=true` 很慢，别频繁扫 |
 | `lab_put` / `lab_get` | 工作区小文件（≤8MB） | 直连 SSH；只允许 `LAB_WORKSPACE` 下路径 |
 | `lab_ssh` | 原生一次性命令 | **默认开启**；`LAB_DISABLE_SSH=1` 可关 |
