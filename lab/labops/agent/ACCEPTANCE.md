@@ -436,3 +436,20 @@ Key 由管理员在站机 setup 页面录入，落到 `%ProgramData%\lab\labops\
 - 快照不是 VSS：文件被占用时恢复可能失败，任务标记 failed 并保留快照。
 - 磁盘剩余约 48.8G（96.8% 已用）；单任务快照上限 5GB、保留 10GB，
   超限 fail-closed。
+
+---
+
+## H. 整机重启回归（2026-12-12）
+
+- 02:10:50 Windows 重启完成；约 25s 后 SSH 断开，约 200s 后 WSL/SSH 恢复。
+- `networkingMode=mirrored` 仍在；外部 SSH 2222、WSL→Windows `127.0.0.1:8765`
+  均恢复。
+- 面板 8765 监听、匿名 `/api/status` 401；host `.log` 有新的 `starting/listening`。
+- labd 队列 0，executor worker 心跳恢复。
+- 桌面两个快捷方式、`C:\ProgramData\LabOpsAdmin` helper 及 ACL 均保留。
+- **未通过项**：重启后 `ZJUVPN` 为 Disconnected；用 ZJUConnect config 里的
+  账号执行 `rasdial` 返回 691（凭据被拒），Clash 7897 代理握手失败，
+  Windows 直连 443 也不通。因此 agent 的 provider 调用目前不可用，需要先更新
+  ZJU VPN 凭据并在 ZJUConnect 里重连；这是外部网络依赖，不是 labops 启动失败。
+- `verify-labops-boot.ps1` 的完整任务/登录检查需要提升权限；重启后 WSL interop
+  是标准令牌，需在站机桌面 UAC 确认后再跑一次。
