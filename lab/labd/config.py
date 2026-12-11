@@ -18,6 +18,9 @@ DEFAULTS: Dict[str, Any] = {
     "public_root": "/mnt/lab-data/Public",
     "admin_uid": 1000,
     "executor_name": "labexec",
+    # Read-only operator identities (e.g. the labops service account). They may
+    # list/read every job but cannot cancel other users' jobs or submit shell.
+    "operator_users": [],
     "capacity": {"cpu_slots": 28, "gpu_slots": 1, "max_jobs": 1},
     "python": {
         "base": r"D:\Python\python.exe",
@@ -35,6 +38,33 @@ DEFAULTS: Dict[str, Any] = {
         "max_args": 64,
         "max_arg_len": 4096,
         "max_timeout_sec": 72 * 3600,
+        # Non-admin Windows argv jobs (labd kind `win_exec`). Only the labops
+        # operator identity may submit these. argv[0] must be an absolute path
+        # from this map; shell/LOLBin names are always rejected.
+        "win_exec": {
+            "allowed": {
+                "whoami": [r"C:\Windows\System32\whoami.exe"],
+                "hostname": [r"C:\Windows\System32\hostname.exe"],
+                "where": [r"C:\Windows\System32\where.exe"],
+                "systeminfo": [r"C:\Windows\System32\systeminfo.exe"],
+                "tasklist": [r"C:\Windows\System32\tasklist.exe"],
+                "nvidia-smi": [
+                    r"C:\Windows\System32\nvidia-smi.exe",
+                    r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
+                ],
+                "git": [r"C:\Program Files\Git\cmd\git.exe"],
+                "tar": [r"C:\Windows\System32\tar.exe"],
+                "robocopy": [r"C:\Windows\System32\Robocopy.exe"],
+                "xcopy": [r"C:\Windows\System32\xcopy.exe"],
+            },
+            "deny": [
+                "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe",
+                "mshta.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe",
+            ],
+            "max_snapshot_paths": 8,
+            "max_snapshot_bytes": 5 * 1024 * 1024 * 1024,
+            "min_free_bytes": 10 * 1024 * 1024 * 1024,
+        },
     },
     # 不设保留策略时 jobs/events/日志会无限增长，最终磁盘满 → 作业写入失败。
     # keep_last 是下限保护：无论多久，最近 N 条作业记录不删。
@@ -56,6 +86,7 @@ class Config:
     public_root: str = DEFAULTS["public_root"]
     admin_uid: int = DEFAULTS["admin_uid"]
     executor_name: str = DEFAULTS["executor_name"]
+    operator_users: list[str] = field(default_factory=list)
     capacity: Dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["capacity"]))
     python: Dict[str, str] = field(default_factory=lambda: dict(DEFAULTS["python"]))
     matlab: str = DEFAULTS["matlab"]
@@ -78,6 +109,7 @@ class Config:
             public_root=merged["public_root"],
             admin_uid=int(merged["admin_uid"]),
             executor_name=merged["executor_name"],
+            operator_users=[str(name) for name in (merged.get("operator_users") or [])],
             capacity=merged["capacity"],
             python=merged["python"],
             matlab=merged["matlab"],

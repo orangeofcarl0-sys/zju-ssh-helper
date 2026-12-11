@@ -5,8 +5,12 @@ trust a uid supplied in the JSON-RPC body.
 """
 from __future__ import annotations
 
-import grp
-import pwd
+try:  # Unix-only; guarded so unit tests can import this on Windows.
+    import grp
+    import pwd
+except ImportError:  # pragma: no cover - Windows developer machines
+    grp = None  # type: ignore[assignment]
+    pwd = None  # type: ignore[assignment]
 import socket
 import struct
 import threading
@@ -16,6 +20,7 @@ from .db import Database, utcnow
 
 _ROLE_ADMIN = "admin"
 _ROLE_EXECUTOR = "executor"
+_ROLE_OPERATOR = "operator"
 _ROLE_USER = "user"
 
 
@@ -38,6 +43,8 @@ def labusers_members() -> set[str]:
     must not inherit labusers' sudoers rule.  Both are additive.
     """
     names: set[str] = set()
+    if grp is None:
+        return names
     for group in ("labusers", "labmembers"):
         try:
             names.update(grp.getgrnam(group).gr_mem)
@@ -49,14 +56,23 @@ def labusers_members() -> set[str]:
 _sync_lock = threading.Lock()
 
 
-def sync_users(db: Database, admin_uid: int = 1000, executor_name: str = "labexec") -> None:
+def sync_users(
+    db: Database,
+    admin_uid: int = 1000,
+    executor_name: str = "labexec",
+    operator_users: Optional[set[str] | list[str] | tuple[str, ...]] = None,
+) -> None:
     """Upsert local accounts into the users table.
 
     Roles:
       - admin_uid -> admin
       - executor_name -> executor
+      - names in operator_users -> operator (read-only cross-user access)
       - members of labusers/labmembers -> user
     """
+    operators = {str(name) for name in (operator_users or ())}
+    if pwd is None:
+        return
     with _sync_lock:
         members = labusers_members()
         now = utcnow()
@@ -69,6 +85,8 @@ def sync_users(db: Database, admin_uid: int = 1000, executor_name: str = "labexe
                 continue
             elif pw.pw_uid == admin_uid:
                 role = _ROLE_ADMIN
+            elif pw.pw_name in operators:
+                role = _ROLE_OPERATOR
             elif pw.pw_name in members:
                 role = _ROLE_USER
             else:

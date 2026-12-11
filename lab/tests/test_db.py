@@ -41,6 +41,23 @@ class DbTest(unittest.TestCase):
         self.assertEqual(job["argv"], ["py", "a.py"])
         self.assertEqual(job["resources"]["cpu_slots"], 1)
 
+    def test_operator_columns_exist(self):
+        columns = {row["name"] for row in self.db.query("PRAGMA table_info(jobs)")}
+        for column in ("origin", "request_id", "requested_by", "snapshot_json"):
+            self.assertIn(column, columns)
+
+    def test_snapshot_column_maps_to_snapshot(self):
+        self.db.execute(
+            """INSERT INTO jobs(id, uid, class, kind, argv_json, cwd, resources_json,
+                               state, submitted_at, snapshot_json)
+               VALUES('j2',1002,'cpu','win_exec','["whoami.exe"]','D:/x','{"cpu_slots":1}',
+                      'queued',?, '{"paths":["D:/x"],"auto_rollback":true}')""",
+            (utcnow(),),
+        )
+        job = job_to_dict(self.db.one("SELECT * FROM jobs WHERE id='j2'"))
+        self.assertEqual(job["snapshot"]["paths"], ["D:/x"])
+        self.assertTrue(job["snapshot"]["auto_rollback"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -67,7 +67,11 @@ CREATE TABLE IF NOT EXISTS jobs (
     gpu_sec        INTEGER,
     error          TEXT,
     log_path       TEXT,
-    retries        INTEGER NOT NULL DEFAULT 0
+    retries        INTEGER NOT NULL DEFAULT 0,
+    origin         TEXT,
+    request_id     TEXT,
+    requested_by   TEXT,
+    snapshot_json  TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
@@ -171,6 +175,14 @@ class Database:
             # reporting `started` is requeued, at most twice.
             if "retries" not in cols:
                 self.conn.execute("ALTER TABLE jobs ADD COLUMN retries INTEGER NOT NULL DEFAULT 0")
+            for column, ddl in (
+                ("origin", "TEXT"),
+                ("request_id", "TEXT"),
+                ("requested_by", "TEXT"),
+                ("snapshot_json", "TEXT"),
+            ):
+                if column not in cols:
+                    self.conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {ddl}")
             self.conn.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', ?)",
                 (str(SCHEMA_VERSION),),
@@ -207,6 +219,7 @@ def job_to_dict(row: sqlite3.Row) -> dict:
         ("argv_json", "argv"),
         ("env_json", "env"),
         ("resources_json", "resources"),
+        ("snapshot_json", "snapshot"),
     ):
         raw = d.pop(key, None)
         d[new_key] = json.loads(raw) if raw else None

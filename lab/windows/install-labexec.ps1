@@ -89,7 +89,7 @@ if ($Plan) {
 # -Plan 是只读的，不需要管理员；其余动作都要。
 Require-Admin
 
-$dirs = @($LabHome, "$LabHome\ssh", "$LabHome\logs", "$LabHome\jobs", "$LabHome\secrets")
+$dirs = @($LabHome, "$LabHome\ssh", "$LabHome\logs", "$LabHome\jobs", "$LabHome\secrets", "$LabHome\snapshots")
 foreach ($d in $dirs) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 
 # --- labrunner account -------------------------------------------------------
@@ -158,7 +158,7 @@ $aclArgs = @(
 )
 & icacls.exe @aclArgs | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls 设置 $LabHome ACL 失败（exit $LASTEXITCODE）" }
-foreach ($rw in @("$LabHome\jobs", "$LabHome\logs")) {
+foreach ($rw in @("$LabHome\jobs", "$LabHome\logs", "$LabHome\snapshots")) {
     & icacls.exe $rw /grant "${userName}:(OI)(CI)M" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "icacls 设置 $rw ACL 失败（exit $LASTEXITCODE）" }
 }
@@ -173,6 +173,10 @@ $execCfg = Join-Path $LabHome "lab-exec.json"
     ssh_user  = "labexec"
     worker_id = "$env:COMPUTERNAME-labrunner"
     ssh_exe   = "$env:WINDIR\System32\OpenSSH\ssh.exe"
+    snapshot_max_bytes = 5368709120
+    snapshot_min_free_bytes = 10737418240
+    snapshot_retention_days = 14
+    snapshot_max_total_bytes = 21474836480
 } | ConvertTo-Json | Set-Content -LiteralPath $execCfg -Encoding UTF8
 & icacls.exe $execCfg /inheritance:r /grant:r "BUILTIN\Administrators:F" "NT AUTHORITY\SYSTEM:F" "${userName}:R" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls 设置 $execCfg ACL 失败（exit $LASTEXITCODE）" }

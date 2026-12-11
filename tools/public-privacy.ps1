@@ -85,6 +85,9 @@ foreach ($rel in $tracked) {
             if (-not [regex]::IsMatch($line, $rule.Pattern)) { continue }
             # Public SSH URLs are not personal email addresses.
             if ($rule.Name -eq 'email' -and $line -match 'git@github\.com') { continue }
+            # npm lockfiles carry sha512 integrity digests (long base64 by design).
+            # They are public registry hashes, not secrets.
+            if ($rule.Name -eq 'long-base64' -and $rel -match '(^|/)package-lock\.json$') { continue }
             if ($isPrivateDoc) {
                 Write-Host ("[PRIVATE-DOC] {0}:{1} [{2}]" -f $rel, ($li + 1), $rule.Name)
                 $privateDocHits++

@@ -64,7 +64,8 @@ Write-Host ("secedit configure exit=" + $LASTEXITCODE)
 
 secedit.exe /export /cfg $inf2 /quiet | Out-Null
 $verified = (Get-Content -LiteralPath $inf2 | Select-String "SeBatchLogonRight")
-if (-not ($verified -and ($verified.Line -match [regex]::Escape($sid)))) {
-    throw ("SeBatchLogonRight 未包含 $sid（可能被域策略覆盖）")
+if (-not ($verified -and (($verified.Line -match [regex]::Escape($sid)) -or
+        ($verified.Line -match ('(^|[=,]\s*)' + [regex]::Escape($User) + '\s*(,|$)'))))) {
+    throw ("SeBatchLogonRight 未包含 $User/*$sid（可能被域策略覆盖）")
 }
 $verified

@@ -54,6 +54,108 @@ class PolicyTest(unittest.TestCase):
         d = validate_submit(self.user, self.base(kind="matlab", argv=[r"C:\evil\matlab.exe"]), self.cfg)
         self.assertFalse(d.allow)
 
+
+    def test_win_exec_operator_allowed(self):
+        operator = {"uid": 1003, "name": "labops", "role": "operator"}
+        d = validate_submit(
+            operator,
+            self.base(
+                kind="win_exec",
+                argv=[r"C:\Windows\System32\whoami.exe"],
+                origin="labops-agent",
+                request_id="req-1",
+                requested_by="tester",
+                snapshot_paths=[r"D:\lab-data\tester"],
+                snapshot_max_bytes=1024 * 1024,
+                snapshot_auto_rollback=True,
+            ),
+            self.cfg,
+        )
+        self.assertTrue(d.allow, d.reasons)
+        self.assertEqual(d.normalized["origin"], "labops-agent")
+        self.assertEqual(d.normalized["snapshot"]["auto_rollback"], True)
+
+    def test_win_exec_denied_for_plain_user(self):
+        d = validate_submit(
+            self.user,
+            self.base(kind="win_exec", argv=[r"C:\Windows\System32\whoami.exe"]),
+            self.cfg,
+        )
+        self.assertFalse(d.allow)
+
+    def test_win_exec_rejects_shell_and_unknown_exe(self):
+        operator = {"uid": 1003, "name": "labops", "role": "operator"}
+        shell = validate_submit(
+            operator,
+            self.base(kind="win_exec", argv=[r"C:\Windows\System32\cmd.exe", "/c", "dir"]),
+            self.cfg,
+        )
+        self.assertFalse(shell.allow)
+        unknown = validate_submit(
+            operator,
+            self.base(kind="win_exec", argv=[r"C:\temp\evil.exe"]),
+            self.cfg,
+        )
+        self.assertFalse(unknown.allow)
+
+    def test_win_exec_rejects_snapshot_outside_cwd_and_env(self):
+        operator = {"uid": 1003, "name": "labops", "role": "operator"}
+        outside = validate_submit(
+            operator,
+            self.base(
+                kind="win_exec",
+                argv=[r"C:\Windows\System32\whoami.exe"],
+                snapshot_paths=[r"D:\lab-data\other"],
+            ),
+            self.cfg,
+        )
+        self.assertFalse(outside.allow)
+        with_env = validate_submit(
+            operator,
+            self.base(
+                kind="win_exec",
+                argv=[r"C:\Windows\System32\whoami.exe"],
+                env={"PATH": r"D:\evil"},
+            ),
+            self.cfg,
+        )
+        self.assertFalse(with_env.allow)
+
+    def test_python_snapshot_pip_target_stays_in_cwd(self):
+        operator = {"uid": 1003, "name": "labops", "role": "operator"}
+        snapshot = {
+            "snapshot_paths": [r"D:\lab-data\tester"],
+            "snapshot_max_bytes": 1024 * 1024,
+            "snapshot_auto_rollback": True,
+        }
+        ok = validate_submit(
+            operator,
+            self.base(
+                argv=[r"D:\Python\python.exe", "-m", "pip", "install", "--target", "py", "six"],
+                **snapshot,
+            ),
+            self.cfg,
+        )
+        self.assertTrue(ok.allow, ok.reasons)
+        outside = validate_submit(
+            operator,
+            self.base(
+                argv=[r"D:\Python\python.exe", "-m", "pip", "install", "--target", r"D:\lab-data\other\py", "six"],
+                **snapshot,
+            ),
+            self.cfg,
+        )
+        self.assertFalse(outside.allow)
+        user_scope = validate_submit(
+            operator,
+            self.base(
+                argv=[r"D:\Python\python.exe", "-m", "pip", "install", "--user", "six"],
+                **snapshot,
+            ),
+            self.cfg,
+        )
+        self.assertFalse(user_scope.allow)
+
     def test_gpu_class_promoted(self):
         d = validate_submit(self.user, self.base(resources={"cpu_slots": 2, "mem_mb": 2048, "gpu": 1}), self.cfg)
         self.assertTrue(d.allow)

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <title>labops 首次配置</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="login-page">
+  <main class="login-card setup-card">
+    <h1>labops 首次配置</h1>
+    <p class="login-note">站侧 provider（OpenAI-compatible）。Key 只写入本机受 ACL 保护的 runtime.json。</p>
+    <form id="setup-form" autocomplete="off">
+      <label for="provider-base-url">Base URL</label>
+      <input id="provider-base-url" name="provider_base_url" type="url" required>
+
+      <label for="model">Operator 模型（provider/model-id）</label>
+      <input id="model" name="model" type="text" required>
+
+      <label for="reviewer-model">Reviewer 模型（原始 model id）</label>
+      <input id="reviewer-model" name="reviewer_model" type="text" required>
+
+      <label for="api-key">API Key</label>
+      <input id="api-key" name="api_key" type="password" required autofocus>
+
+      <button type="submit">保存并进入面板</button>
+      <p id="setup-message" class="login-error" role="alert"></p>
+    </form>
+  </main>
+  <script src="/setup.js"></script>
+</body>
+</html>

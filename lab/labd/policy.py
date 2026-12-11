@@ -18,7 +18,7 @@ from .config import Config
 # `container` was advertised but never validated: argv[0] could be any executable
 # (cmd.exe / powershell.exe), which made the "typed job" boundary meaningless.
 # Removed until there is a real image/executable allowlist.
-ALLOWED_KINDS = {"matlab", "python", "shell"}
+ALLOWED_KINDS = {"matlab", "python", "shell", "win_exec"}
 CLASSES = {"interactive", "cpu", "gpu", "batch", "io"}
 
 
@@ -132,6 +132,103 @@ def validate_submit(user: dict, params: Dict[str, Any], config: Config) -> Decis
         if _is_under(linux_cwd, str(deny)) or _is_under(win_cwd, str(deny)):
             return Decision(False, "deny", [f"cwd 命中禁止路径：{deny}"])
 
+    # Optional agent metadata (audit only; authorization is still the uid/role).
+    origin = params.get("origin")
+    request_id = params.get("request_id")
+    requested_by = params.get("requested_by")
+    for name, value in (("origin", origin), ("request_id", request_id), ("requested_by", requested_by)):
+        if value is not None and (not isinstance(value, str) or len(value) > 128):
+            return Decision(False, "deny", [f"{name} 必须是不超过 128 字符的字符串"])
+
+    snapshot = None
+    if kind == "win_exec":
+        if user.get("role") not in ("operator", "admin"):
+            return Decision(False, "deny", ["win_exec 仅运维 operator/管理员可提交"])
+        win_cfg = config.policy.get("win_exec") or {}
+        if not isinstance(win_cfg, dict):
+            return Decision(False, "deny", ["policy.win_exec 配置无效"])
+        if params.get("env"):
+            return Decision(False, "deny", ["win_exec 不允许设置 env（避免 PATH 注入）"])
+        exe = argv[0]
+        if not (ntpath.isabs(exe) or exe.startswith("\\\\")):
+            return Decision(False, "deny", ["win_exec 的 argv[0] 必须是绝对路径"])
+        exe_norm = _norm_windows(exe)
+        deny_names = {str(name).lower() for name in win_cfg.get("deny", [])}
+        if ntpath.basename(exe_norm).lower() in deny_names:
+            return Decision(False, "deny", [f"win_exec 禁止执行 {ntpath.basename(exe_norm)}"])
+        allowed = []
+        for paths in (win_cfg.get("allowed") or {}).values():
+            allowed.extend(str(item) for item in paths)
+        if not any(exe_norm.lower() == _norm_windows(item).lower() for item in allowed):
+            return Decision(False, "deny", ["win_exec argv[0] 不在允许的可执行文件清单中"])
+
+        raw_paths = params.get("snapshot_paths") or []
+        if not isinstance(raw_paths, list) or not all(isinstance(item, str) for item in raw_paths):
+            return Decision(False, "deny", ["snapshot_paths 必须是字符串数组"])
+        max_paths = int(win_cfg.get("max_snapshot_paths", 8))
+        if len(raw_paths) > max_paths:
+            return Decision(False, "deny", [f"snapshot_paths 最多 {max_paths} 个"])
+        normalized_paths = []
+        for item in raw_paths:
+            if not (ntpath.isabs(item) or item.startswith("\\\\")):
+                return Decision(False, "deny", ["snapshot_paths 必须是绝对路径"])
+            path_norm = _norm_windows(item)
+            if not _is_under(path_norm, win_cwd):
+                return Decision(False, "deny", [f"snapshot 路径必须在 cwd 下：{path_norm}"])
+            normalized_paths.append(path_norm)
+        try:
+            max_bytes = int(params.get("snapshot_max_bytes") or win_cfg.get("max_snapshot_bytes", 0))
+        except (TypeError, ValueError):
+            return Decision(False, "deny", ["snapshot_max_bytes 必须是整数"])
+        cap = int(win_cfg.get("max_snapshot_bytes", 0))
+        if max_bytes <= 0 or (cap and max_bytes > cap):
+            return Decision(False, "deny", ["snapshot_max_bytes 超出允许范围"])
+        auto_rollback = params.get("snapshot_auto_rollback", False)
+        if not isinstance(auto_rollback, bool):
+            return Decision(False, "deny", ["snapshot_auto_rollback 必须是布尔值"])
+        if normalized_paths:
+            snapshot = {
+                "paths": normalized_paths,
+                "max_bytes": max_bytes,
+                "auto_rollback": auto_rollback,
+            }
+
+    # Python jobs may also snapshot cwd (agent T2 workspace installs).
+    if kind == "python" and params.get("snapshot_paths"):
+        if user.get("role") not in ("operator", "admin"):
+            return Decision(False, "deny", ["只有 operator/管理员可以为 Python 作业请求快照"])
+        win_cfg = config.policy.get("win_exec") or {}
+        raw_paths = params.get("snapshot_paths") or []
+        if not isinstance(raw_paths, list) or not all(isinstance(item, str) for item in raw_paths):
+            return Decision(False, "deny", ["snapshot_paths 必须是字符串数组"])
+        max_paths = int(win_cfg.get("max_snapshot_paths", 8))
+        if len(raw_paths) > max_paths:
+            return Decision(False, "deny", [f"snapshot_paths 最多 {max_paths} 个"])
+        normalized_paths = []
+        for item in raw_paths:
+            if not (ntpath.isabs(item) or item.startswith("\\")):
+                return Decision(False, "deny", ["snapshot_paths 必须是绝对路径"])
+            path_norm = _norm_windows(item)
+            if not _is_under(path_norm, win_cwd):
+                return Decision(False, "deny", [f"snapshot 路径必须在 cwd 下：{path_norm}"])
+            normalized_paths.append(path_norm)
+        try:
+            max_bytes = int(params.get("snapshot_max_bytes") or win_cfg.get("max_snapshot_bytes", 0))
+        except (TypeError, ValueError):
+            return Decision(False, "deny", ["snapshot_max_bytes 必须是整数"])
+        cap = int(win_cfg.get("max_snapshot_bytes", 0))
+        if max_bytes <= 0 or (cap and max_bytes > cap):
+            return Decision(False, "deny", ["snapshot_max_bytes 超出允许范围"])
+        auto_rollback = params.get("snapshot_auto_rollback", False)
+        if not isinstance(auto_rollback, bool):
+            return Decision(False, "deny", ["snapshot_auto_rollback 必须是布尔值"])
+        if normalized_paths:
+            snapshot = {
+                "paths": normalized_paths,
+                "max_bytes": max_bytes,
+                "auto_rollback": auto_rollback,
+            }
+
     # Typed executables.
     exe = argv[0]
     if kind == "matlab":
@@ -141,6 +238,26 @@ def validate_submit(user: dict, params: Dict[str, Any], config: Config) -> Decis
         py_roots = [config.python.get("base", ""), config.python.get("envs", "")]
         if not any(r and _is_under(_norm_windows(exe), r) for r in py_roots):
             return Decision(False, "deny", [f"python 解释器必须位于 {py_roots}"])
+        # Agent workspace installs (T2) are snapshot-backed: keep pip's target
+        # strictly under cwd and reject install modes that escape the snapshot.
+        if params.get("snapshot_paths"):
+            forbidden = {
+                "--user", "--prefix", "--index-url", "--extra-index-url",
+                "--trusted-host", "--find-links",
+            }
+            for index, arg in enumerate(argv):
+                name, sep, value = arg.partition("=")
+                if name in forbidden:
+                    return Decision(False, "deny", [f"带快照的 python 作业禁止 {name}"])
+                if name in ("--target", "-t"):
+                    target = value if sep else (argv[index + 1] if index + 1 < len(argv) else "")
+                    if not target:
+                        return Decision(False, "deny", ["--target 缺少路径"])
+                    target_norm = _norm_windows(target)
+                    if not (ntpath.isabs(target_norm) or target_norm.startswith("\\\\")):
+                        target_norm = _norm_windows(ntpath.join(win_cwd, target_norm))
+                    if not _is_under(target_norm, win_cwd):
+                        return Decision(False, "deny", ["--target 必须在 cwd 下"])
 
     # Cross-user path detection (soft management).
     win_root = config.lab_root_windows or _derive_windows_root(config.lab_root)
@@ -190,6 +307,10 @@ def validate_submit(user: dict, params: Dict[str, Any], config: Config) -> Decis
         "class": cls,
         "timeout_sec": timeout,
         "resources": {"cpu_slots": cpu, "mem_mb": mem, "gpu": gpu},
+        "origin": str(origin or ""),
+        "request_id": str(request_id or ""),
+        "requested_by": str(requested_by or ""),
+        "snapshot": snapshot,
     }
     return Decision(True, decision, reasons, normalized)
 

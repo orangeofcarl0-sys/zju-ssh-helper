@@ -1,0 +1,22 @@
+{
+  "name": "labops-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Station-side labops operator host (Pi Durable) with a token-gated dashboard and controlled labd execution",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "selftest": "node src/main.js --selftest",
+    "spike": "node test/spike.mjs",
+    "test": "node --test \"test/unit/*.test.js\"",
+    "test:integration": "node test/integration/host-smoke.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-durable": "1.8.0"
+  }
+}

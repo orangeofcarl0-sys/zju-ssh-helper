@@ -91,6 +91,25 @@ jobs:
             exit 1
           fi
 
+  labops-host-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: lab/labops/host/package-lock.json
+      - name: 安装宿主依赖（pin 1.8.0）
+        working-directory: lab/labops/host
+        run: npm ci --no-audit --no-fund
+      - name: 宿主单元测试（不需要真实模型）
+        working-directory: lab/labops/host
+        run: npm test
+      - name: 宿主集成测试（faux 模型 → gate → 审计 → HTTP）
+        working-directory: lab/labops/host
+        run: npm run test:integration
+
   public-privacy:
     runs-on: windows-latest
     steps:

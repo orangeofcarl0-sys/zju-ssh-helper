@@ -19,7 +19,7 @@ foreach ($p in @('docs', 'lab', 'lab-mcp', 'client', 'group.example')) {
     if (Test-Path $dir) { $docFiles += @(Get-ChildItem -Path $dir -Recurse -Filter *.md -File) }
 }
 $docFiles += @(Get-Item (Join-Path $root 'README.md'))
-$docFiles = $docFiles | Where-Object { $_.FullName -notlike '*\bin\*' -and $_.FullName -notlike '*\dist\*' -and $_.FullName -notlike '*\reports\*' } | Sort-Object FullName -Unique
+$docFiles = $docFiles | Where-Object { $_.FullName -notlike '*\bin\*' -and $_.FullName -notlike '*\dist\*' -and $_.FullName -notlike '*\reports\*' -and $_.FullName -notlike '*\node_modules\*' } | Sort-Object FullName -Unique
 
 # 1) 过期路径（只查 lab-orchestrator/ 这个重构前的目录名；
 #    仓库根的绝对路径是本机正确路径，不算过期）

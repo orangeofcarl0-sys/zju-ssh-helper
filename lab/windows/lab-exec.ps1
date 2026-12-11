@@ -15,6 +15,7 @@
 param(
     [switch]$Once,
     [switch]$SelfTest,
+    [switch]$CleanupSnapshots,
     [string]$SshExe = "$env:WINDIR\System32\OpenSSH\ssh.exe",
     [string]$LabHome = "C:\ProgramData\lab",
     [string]$HostName = "127.0.0.1",
@@ -35,6 +36,10 @@ function Write-Crash([string]$Message) {
     } catch { }
 }
 
+$SnapshotMaxBytes = 5GB
+$SnapshotMinFreeBytes = 10GB
+$SnapshotRetentionDays = 14
+$SnapshotMaxTotalBytes = 20GB
 # Optional runtime config written by install-labexec.ps1.  Without it every value
 # below is a hardcoded constant, which made -LabHome / -WslPort impossible to honor.
 # Must run after Write-Crash exists (the catch uses it).
@@ -48,6 +53,10 @@ if (Test-Path -LiteralPath $script:ConfigPath) {
         if ($cfg.ssh_user) { $User = [string]$cfg.ssh_user }
         if ($cfg.ssh_exe) { $SshExe = [string]$cfg.ssh_exe }
         if ($cfg.worker_id) { $WorkerId = [string]$cfg.worker_id }
+        if ($cfg.snapshot_max_bytes) { $SnapshotMaxBytes = [int64]$cfg.snapshot_max_bytes }
+        if ($cfg.snapshot_min_free_bytes) { $SnapshotMinFreeBytes = [int64]$cfg.snapshot_min_free_bytes }
+        if ($null -ne $cfg.snapshot_retention_days) { $SnapshotRetentionDays = [int]$cfg.snapshot_retention_days }
+        if ($null -ne $cfg.snapshot_max_total_bytes) { $SnapshotMaxTotalBytes = [int64]$cfg.snapshot_max_total_bytes }
     } catch {
         # A malformed config must not take the executor down silently: the
         # defaults above still work, and this line lands in the crash log.
@@ -315,6 +324,157 @@ function Join-Args($argList) {
     return ($parts -join ' ')
 }
 
+function Get-PathBytes([string]$Path) {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        return [int64](Get-Item -LiteralPath $Path).Length
+    }
+    $sum = (Get-ChildItem -LiteralPath $Path -Recurse -Force -File -ErrorAction SilentlyContinue |
+        Measure-Object -Property Length -Sum).Sum
+    if ($null -eq $sum) { return [int64]0 }
+    return [int64]$sum
+}
+
+function Test-WinExecSafety($argv) {
+    $exe = [string]$argv[0]
+    if (-not [System.IO.Path]::IsPathRooted($exe)) {
+        throw "win_exec argv[0] must be an absolute path"
+    }
+    $deny = @(
+        "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe",
+        "mshta.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe"
+    )
+    $name = [System.IO.Path]::GetFileName($exe).ToLowerInvariant()
+    if ($deny -contains $name) {
+        throw "win_exec denied executable: $name"
+    }
+}
+
+function Remove-OldSnapshots([string]$KeepJobId = "") {
+    $root = Join-Path $LabHome "snapshots"
+    if (-not (Test-Path -LiteralPath $root)) { return }
+    $cutoff = (Get-Date).AddDays(-1 * [Math]::Max(0, $SnapshotRetentionDays))
+    $items = @()
+    foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+        if ($KeepJobId -and $dir.Name -eq $KeepJobId) { continue }
+        $created = $dir.LastWriteTime
+        $bytes = [int64]0
+        $manifestPath = Join-Path $dir.FullName "manifest.json"
+        if (Test-Path -LiteralPath $manifestPath) {
+            try {
+                $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+                if ($manifest.created) { $created = [datetime]$manifest.created }
+                foreach ($entry in @($manifest.paths)) {
+                    if ($entry.bytes) { $bytes += [int64]$entry.bytes }
+                }
+            } catch { }
+        }
+        try {
+            if ($bytes -le 0) { $bytes = [int64](Get-PathBytes $dir.FullName) }
+            $items += [pscustomobject]@{
+                Dir = $dir.FullName
+                Name = $dir.Name
+                Created = $created
+                Bytes = $bytes
+            }
+        } catch {
+            Write-Log ("snapshot cleanup skip " + $dir.Name + ": " + $_.Exception.Message)
+        }
+    }
+    $removed = 0
+    $removedBytes = [int64]0
+    if ($SnapshotRetentionDays -gt 0) {
+        foreach ($item in @($items | Where-Object { $_.Created -lt $cutoff } | Sort-Object Created)) {
+            Remove-Item -LiteralPath $item.Dir -Recurse -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $item.Dir)) {
+                $removed++
+                $removedBytes += $item.Bytes
+                $items = @($items | Where-Object { $_.Dir -ne $item.Dir })
+            }
+        }
+    }
+    if ($SnapshotMaxTotalBytes -gt 0) {
+        $total = [int64](($items | Measure-Object -Property Bytes -Sum).Sum)
+        if ($null -eq $total) { $total = [int64]0 }
+        foreach ($item in @($items | Sort-Object Created)) {
+            if ($total -le $SnapshotMaxTotalBytes) { break }
+            Remove-Item -LiteralPath $item.Dir -Recurse -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $item.Dir)) {
+                $total -= $item.Bytes
+                $removed++
+                $removedBytes += $item.Bytes
+            }
+        }
+    }
+    if ($removed -gt 0) {
+        Write-Log ("snapshot cleanup removed " + $removed + " dirs, " + $removedBytes + " bytes")
+    }
+}
+
+function New-JobSnapshot($job) {
+    Remove-OldSnapshots ([string]$job.id)
+    $paths = @($job.snapshot.paths)
+    if ($paths.Count -eq 0) { return $null }
+    $max = if ($job.snapshot.max_bytes) { [int64]$job.snapshot.max_bytes } else { $SnapshotMaxBytes }
+    $root = Join-Path (Join-Path $LabHome "snapshots") ([string]$job.id)
+    $total = [int64]0
+    foreach ($p in $paths) {
+        if (Test-Path -LiteralPath ([string]$p)) { $total += Get-PathBytes ([string]$p) }
+    }
+    $driveRoot = [System.IO.Path]::GetPathRoot($LabHome)
+    $drive = New-Object System.IO.DriveInfo($driveRoot)
+    if ($drive.AvailableFreeSpace -lt ($total + $SnapshotMinFreeBytes)) {
+        throw "snapshot refused: free space below reserve (need $total + $SnapshotMinFreeBytes bytes)"
+    }
+    if ($max -gt 0 -and $total -gt $max) {
+        throw "snapshot refused: $total bytes exceeds limit $max"
+    }
+    New-Item -ItemType Directory -Force -Path $root | Out-Null
+    $entries = @()
+    $index = 0
+    try {
+        foreach ($p in $paths) {
+            $index++
+            $source = [string]$p
+            if (-not (Test-Path -LiteralPath $source)) {
+                $entries += @{ source = $source; target = $null; exists = $false; bytes = 0 }
+                continue
+            }
+            $dest = Join-Path $root ("path$index")
+            Copy-Item -LiteralPath $source -Destination $dest -Recurse -Force
+            $entries += @{ source = $source; target = $dest; exists = $true; bytes = (Get-PathBytes $source) }
+        }
+    } catch {
+        Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    }
+    $manifest = [ordered]@{
+        job_id = [string]$job.id
+        cwd = [string]$job.cwd
+        created = (Get-Date).ToString("o")
+        auto_rollback = [bool]$job.snapshot.auto_rollback
+        paths = $entries
+    }
+    $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $root "manifest.json") -Encoding UTF8
+    return [pscustomobject]@{
+        dir = $root
+        auto_rollback = [bool]$job.snapshot.auto_rollback
+        paths = $entries
+    }
+}
+
+function Restore-JobSnapshot($snapshot) {
+    foreach ($entry in @($snapshot.paths)) {
+        if (-not $entry.exists) { continue }
+        $target = [string]$entry.source
+        $source = [string]$entry.target
+        if (-not $source -or -not (Test-Path -LiteralPath $source)) { continue }
+        if (Test-Path -LiteralPath $target) {
+            Remove-Item -LiteralPath $target -Recurse -Force
+        }
+        Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
+    }
+}
+
 function Run-Job($job) {
     Write-Log ("run-job start id=" + $job.id)
     $script:currentJob = $job
@@ -336,6 +496,7 @@ function Run-Job($job) {
     Write-Log ("argLine=" + $argLine)
 
     $proc = $null
+    $snapshot = $null
     $outTask = $null
     $errTask = $null
     $script:currentJobHandle = [IntPtr]::Zero
@@ -350,6 +511,12 @@ function Run-Job($job) {
         Write-Log ("mkdir " + $jobDir)
         New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
         Write-Log "job dir ready"
+
+        if ($job.kind -eq 'win_exec') { Test-WinExecSafety $argv }
+        if ($job.snapshot -and @($job.snapshot.paths).Count -gt 0) {
+            $snapshot = New-JobSnapshot $job
+            if ($snapshot) { Write-Log ("snapshot " + $snapshot.dir) }
+        }
 
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = [string]$argv[0]
@@ -455,6 +622,15 @@ function Run-Job($job) {
             try { $exitCode = $proc.ExitCode } catch { }
             try { $peakMb = [int]($proc.PeakWorkingSet64 / 1MB) } catch { }
         }
+        if ($snapshot -and $snapshot.auto_rollback -and ($state -eq 'failed' -or $state -eq 'timeout')) {
+            try {
+                Restore-JobSnapshot $snapshot
+                Write-Log ("snapshot restored " + $snapshot.dir)
+            } catch {
+                $errorText = ($errorText + " | rollback failed: " + $_.Exception.Message).Trim()
+                Write-Log ("snapshot restore failed: " + $_.Exception.Message)
+            }
+        }
         $finish = @{
             worker_id = $WorkerId
             job_id = $job.id
@@ -506,6 +682,13 @@ function SelfTest {
     return $ok
 }
 
+if ($CleanupSnapshots) {
+    Write-Host ("cleanup root=" + $LabHome + " days=" + $SnapshotRetentionDays + " max=" + $SnapshotMaxTotalBytes)
+    Remove-OldSnapshots ""
+    Write-Host "cleanup done"
+    exit 0
+}
+
 # ---- main ----
 # 单实例锁：launcher 现在是"父进程 + 子进程执行器"，launcher 被外部杀掉时孤儿执行器
 # 会继续服务；5 分钟触发器会把 launcher 拉起来，不能再起第二个执行器。
@@ -535,6 +718,8 @@ Write-Crash "main: add-type done"
 if ($SelfTest) {
     if (SelfTest) { exit 0 } else { exit 1 }
 }
+
+try { Remove-OldSnapshots "" } catch { Write-Log ("snapshot cleanup failed: " + $_.Exception.Message) }
 
 $backoff = 1
 while ($true) {

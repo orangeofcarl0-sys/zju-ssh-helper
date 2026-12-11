@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <title>labops 登录</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <h1>labops</h1>
+    <p class="login-note">站侧运维控制台 · 受控执行 · 需要访问令牌</p>
+    <form id="login-form" autocomplete="off">
+      <label for="token">访问令牌</label>
+      <input id="token" name="token" type="password" required autofocus>
+      <button type="submit">登录</button>
+      <p id="login-error" class="login-error" role="alert"></p>
+    </form>
+  </main>
+  <script src="/login.js"></script>
+</body>
+</html>

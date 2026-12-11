@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# labops-bridge — forced command for the labops service identity.
+#
+# The Windows labops host connects as the WSL user `labops`; sshd runs this
+# script regardless of the requested command. The original command must be:
+#
+#   --method <status|submit|job.list|job.get|job.logs|job.wait> \
+#   --params-b64 <base64(JSON)>
+#
+# Only those methods are forwarded to labd-client. No shell is involved.
+set -euo pipefail
+
+fail() {
+    printf '{"error":"%s"}\n' "$1"
+    exit 2
+}
+
+orig="${SSH_ORIGINAL_COMMAND:-}"
+[ -n "$orig" ] || fail "missing command"
+
+# Word splitting is deliberate: every token is a fixed flag or a base64 blob
+# (no spaces), so no shell evaluation happens here.
+set -- $orig
+# SSH_ORIGINAL_COMMAND includes the command name the client typed
+# (`labops-bridge --method ...`); drop it before parsing flags.
+if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then
+    shift
+fi
+method=""
+params_b64=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --method) method="${2:-}"; shift 2 ;;
+        --params-b64) params_b64="${2:-}"; shift 2 ;;
+        *) fail "unknown argument" ;;
+    esac
+done
+
+case "$method" in
+    status|submit|job.list|job.get|job.logs|job.wait) ;;
+    *) fail "method not allowed" ;;
+esac
+
+[ -n "$params_b64" ] || fail "missing params"
+[ "${#params_b64}" -le 65536 ] || fail "params too large"
+
+params="$(printf '%s' "$params_b64" | base64 -d 2>/dev/null)" || fail "invalid base64"
+case "$params" in
+    \{*) ;;
+    *) fail "params must be a JSON object" ;;
+esac
+
+exec /opt/lab/bin/labd-client --call "$method" "$params"

@@ -1,0 +1,15 @@
+{
+  "repo": "<LAB_REPO>",
+  "model": "labops-local/REPLACE_WITH_MODEL_ID",
+  "provider_base_url": "http://127.0.0.1:11434/v1",
+  "ui_bind": "127.0.0.1",
+  "ui_port": 8765,
+  "ui_token": "REPLACE_WITH_32_PLUS_CHAR_TOKEN",
+  "labd_host": "127.0.0.1",
+  "labd_port": 2222,
+  "labd_user": "labops",
+  "labd_key": "<STATION_STATE>\ssh\labops_ed25519",
+  "labd_known_hosts": "<STATION_STATE>\ssh\known_hosts",
+  "snapshots_dir": "<STATION_LAB_HOME>\snapshots",
+  "gate_python": "python"
+}

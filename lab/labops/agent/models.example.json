@@ -1,0 +1,17 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "labops-local": {
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "api": "openai-completions",
+      "apiKey": "$LABOPS_PROVIDER_API_KEY",
+      "models": [
+        {
+          "id": "REPLACE_WITH_MODEL_ID",
+          "input": ["text"],
+          "reasoning": true
+        }
+      ]
+    }
+  }
+}

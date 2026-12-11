@@ -51,19 +51,25 @@ class RPC:
     def _user(self, uid: int) -> dict:
         user = auth.get_user(self.db, uid)
         if not user:
-            auth.sync_users(self.db, self.config.admin_uid, self.config.executor_name)
+            auth.sync_users(
+                self.db,
+                self.config.admin_uid,
+                self.config.executor_name,
+                self.config.operator_users,
+            )
             user = auth.get_user(self.db, uid)
         if not user:
             raise RPCError(-32001, f"未知 uid {uid}")
         return user
 
-    def _require_job(self, uid: int, job_id: str) -> tuple[dict, dict]:
+    def _require_job(self, uid: int, job_id: str, allow_operator: bool = False) -> tuple[dict, dict]:
         user = self._user(uid)
         row = self.db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
         if not row:
             raise RPCError(-32002, f"作业不存在：{job_id}")
         job = job_to_dict(row)
-        if user["role"] != "admin" and int(job["uid"]) != uid:
+        roles = {"admin"} | ({"operator"} if allow_operator else set())
+        if user["role"] not in roles and int(job["uid"]) != uid:
             raise RPCError(-32001, "无权访问他人的作业")
         return user, job
 
@@ -190,8 +196,9 @@ class RPC:
             """INSERT INTO jobs(id, project_id, uid, class, kind, argv_json, cwd,
                                 env_json, resources_json, state, priority,
                                 idempotency_key, submitted_at, est_sec,
-                                timeout_sec, log_path)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                timeout_sec, log_path, origin, request_id,
+                                requested_by, snapshot_json)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 job_id,
                 params.get("project_id"),
@@ -209,6 +216,10 @@ class RPC:
                 est,
                 norm.get("timeout_sec"),
                 log_path,
+                norm.get("origin") or "",
+                norm.get("request_id") or "",
+                norm.get("requested_by") or "",
+                json.dumps(norm.get("snapshot"), ensure_ascii=False) if norm.get("snapshot") else None,
             ),
         )
         audit.append(
@@ -218,7 +229,16 @@ class RPC:
             job_id,
             decision.decision,
             "queued",
-            {"kind": norm["kind"], "argv": norm["argv"], "cwd": norm["cwd"], "resources": resources},
+            {
+                "kind": norm["kind"],
+                "argv": norm["argv"],
+                "cwd": norm["cwd"],
+                "resources": resources,
+                "origin": norm.get("origin") or "",
+                "request_id": norm.get("request_id") or "",
+                "requested_by": norm.get("requested_by") or "",
+                "snapshot": norm.get("snapshot"),
+            },
         )
         self.events.emit(uid, "job.queued", {"job_id": job_id, "kind": norm["kind"]}, job_id)
         self.scheduler.wake()
@@ -239,7 +259,7 @@ class RPC:
         user = self._user(uid)
         where = []
         args: list[Any] = []
-        if user["role"] != "admin" or params.get("mine", False):
+        if user["role"] not in ("admin", "operator") or params.get("mine", False):
             where.append("uid=?")
             args.append(uid)
         state = params.get("state")
@@ -255,12 +275,12 @@ class RPC:
         return {"jobs": rows}
 
     def job_get(self, uid: int, params: dict) -> dict:
-        _, job = self._require_job(uid, str(params.get("job_id", "")))
+        _, job = self._require_job(uid, str(params.get("job_id", "")), allow_operator=True)
         job["eta_seconds"] = self.scheduler.eta_seconds(job["id"])
         return {"job": job}
 
     def job_logs(self, uid: int, params: dict) -> dict:
-        _, job = self._require_job(uid, str(params.get("job_id", "")))
+        _, job = self._require_job(uid, str(params.get("job_id", "")), allow_operator=True)
         path = job.get("log_path")
         tail = int(params.get("tail", 200))
         lines: list[str] = []
@@ -284,7 +304,7 @@ class RPC:
         timeout = min(600.0, float(params.get("timeout", 60)))
         deadline = time.time() + max(0.0, timeout)
         while True:
-            _, job = self._require_job(uid, job_id)
+            _, job = self._require_job(uid, job_id, allow_operator=True)
             if job["state"] in TERMINAL:
                 return {"job": job}
             if time.time() >= deadline:

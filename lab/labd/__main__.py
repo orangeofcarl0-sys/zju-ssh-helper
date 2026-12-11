@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     log = logging.getLogger("labd")
 
     db = Database(config.db)
-    auth.sync_users(db, config.admin_uid, config.executor_name)
+    auth.sync_users(db, config.admin_uid, config.executor_name, config.operator_users)
     events = EventBus(db)
     registry = ExecutorRegistry(db)
     # Queue/worker bindings are in-memory only: anything the previous process had
