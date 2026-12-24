@@ -463,5 +463,7 @@ Key 由管理员在站机 setup 页面录入，落到 `%ProgramData%\lab\labops\
 - host 日志出现 `submitted`；labd 作业 `20261224-153939-00e2c613` 状态 `done`，
   exit 0，日志输出 `cydlab\labrunner`。
 - 结论：整机重启 + 网络恢复后，面板 host → Pi Durable → gate → labd → executor
-  → OpenCode Go provider 全链路通过；`verify-labops-boot.ps1` 的 UAC 项仍需在
-  站机桌面确认后补跑。
+  → OpenCode Go provider 全链路通过。
+- 2026-12-24 15:44:57 管理员运行 `verify-labops-boot.ps1`：`ok=true, failed=0`；
+  两项计划任务 Running、8765 监听、匿名 401、登录后 controlled、
+  `/api/overview` queue=0/running=0、`/api/jobs`、2222 可达全部通过。
