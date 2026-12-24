@@ -4,7 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { ConfigError, defaultStateDir, expandEnv, loadConfig, parseModelRef } from "../../src/config.js";
+import {
+  ConfigError,
+  defaultStateDir,
+  expandEnv,
+  loadConfig,
+  parseModelRef,
+  parseUiUsers,
+} from "../../src/config.js";
 
 function tempState() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "labops-config-"));
@@ -72,4 +79,38 @@ test("loadConfig rejects invalid ports", () => {
 
 test("defaultStateDir falls back to the home directory", () => {
   assert.equal(defaultStateDir({}), path.join(os.homedir(), ".local", "state", "labops"));
+});
+
+test("parseUiUsers validates names, token length, and duplicates", () => {
+  const token = "lzy-token-0123456789-abcdefghijklmnop";
+  assert.deepEqual(parseUiUsers({ lzy: token }), { lzy: token });
+  assert.deepEqual(parseUiUsers(JSON.stringify({ lzy: token })), { lzy: token });
+  assert.throws(() => parseUiUsers({ "bad name": token }), ConfigError);
+  assert.throws(() => parseUiUsers({ lzy: "short" }), ConfigError);
+  assert.throws(() => parseUiUsers({ a: token, b: token }), ConfigError);
+});
+
+test("loadConfig reads ui_users from config.json and env", () => {
+  const state = tempState();
+  const memberToken = "lzy-token-0123456789-abcdefghijklmnop";
+  fs.writeFileSync(
+    path.join(state, "config.json"),
+    JSON.stringify({
+      model: "file/model",
+      ui_token: "admin-token-0123456789-abcdefghijklmnop",
+      ui_user: "admin",
+      ui_users: { lzy: memberToken },
+    }),
+  );
+  const cfg = loadConfig({ LABOPS_STATE_DIR: state });
+  assert.equal(cfg.uiUser, "admin");
+  assert.equal(cfg.uiUsers.lzy, memberToken);
+
+  const fromEnv = loadConfig({
+    LABOPS_STATE_DIR: state,
+    LABOPS_UI_USERS: JSON.stringify({ lzy: memberToken }),
+    LABOPS_UI_TOKEN: "",
+  });
+  assert.equal(fromEnv.uiUsers.lzy, memberToken);
+  assert.equal(fromEnv.uiToken, "");
 });

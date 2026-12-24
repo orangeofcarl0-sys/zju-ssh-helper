@@ -1,9 +1,13 @@
-# labops 站侧验收 runbook（四项待执行）
+# labops 站侧验收 runbook（Stage D 已通过）
 
 > 受众：工作站管理员。所有命令都在**站机**或管理员自己的机器上执行；文档里
 > `<LAB_HOST>`、`<STATION_REPO>`、`<PEER>` 是占位符，不要写真实值。
 >
-> 顺序：**B（真实 provider 端到端）可以先做**，只需要 loopback；A（mirrored）
+> 状态：A–D 与 F–H 均已完成并留档；本文保留命令与记录模板，供复验/迁移使用。
+> 当前项目语义与边界见 [`README.md`](README.md) §0 与
+> [`TAKEOVER-PLAN.md`](TAKEOVER-PLAN.md)。
+>
+> 初次上线顺序：**B（真实 provider 端到端）可以先做**，只需要 loopback；A（mirrored）
 > 需要维护窗口；C（安装器）在 B 通过后做；D（resume 演练）在 C 之后做。
 > A 与 B/C/D 互不阻塞。
 
@@ -136,7 +140,8 @@ A.4。回滚后若仍要可视化，走备用方案：宿主放 WSL（见
 - 站侧有 OpenAI-compatible 端点（Ollama/vLLM/LM Studio），模型**支持 tool
   calling**；上下文建议 ≥32k（instructions 由 SYSTEM + AGENTS + skill + tiers
   拼成）。
-- reviewer 用另一个模型（或至少另一个模型名）；未配置时 T1/T2 会 deny。
+- reviewer 已配置（与 operator 同模型也可以，按站侧要求配置）；未配置时 T2/T4 会
+  deny（T0/T1 自动放行）。
 - 先不要装计划任务，用临时 state 目录手动跑，避免污染正式审计。
 
 ### B.2 配置
@@ -275,7 +280,7 @@ Get-Content C:\ProgramData\lab\labops\host.log -Tail 20
 ```
 
 期望：任务 `Running`、`LastTaskResult=0`、管理员组无该账户、监听地址仅
-`127.0.0.1`、`/api/status` 返回 `mode=shadow`、`executed=false`。
+`127.0.0.1`、`/api/status` 返回 `mode=controlled`、`executed=true`。
 
 再跑一次 B.4 的 T0/T2/T3（写正式 state），并：
 
@@ -467,3 +472,27 @@ Key 由管理员在站机 setup 页面录入，落到 `%ProgramData%\lab\labops\
 - 2026-12-24 15:44:57 管理员运行 `verify-labops-boot.ps1`：`ok=true, failed=0`；
   两项计划任务 Running、8765 监听、匿名 401、登录后 controlled、
   `/api/overview` queue=0/running=0、`/api/jobs`、2222 可达全部通过。
+
+---
+
+## I. 成员身份（只做归属）与 T1 自动放行（2026-12-24）
+
+代码与测试已完成：
+
+- **成员身份**：`config.json` 的 `ui_token` 仍作为默认身份（`ui_user`，默认 `admin`）；
+  可增加 `"ui_users": { "<member>": "<32+ 字符令牌>" }`。登录后 session 带 member；
+  `/api/login`、`/api/session`、`/api/status` 返回 `user`；面板右上角显示 `@member`，
+  请求表单的“请求人”锁定为登录身份；`POST /api/requests` 用登录身份覆盖 `user`
+  （表单自报无效），并写 `request.submit` 审计。**不做权限分级、人工审批或成员隔离。**
+- **T1 自动放行**：`pipeline.py` 对 T1（工作区内变更）直接 allow，不调用 reviewer；
+  执行器仍先快照 cwd，失败/超时自动回滚；T2 继续由 reviewer 自动判定，T3 硬拒绝。
+- 测试：`lab`（`python -m unittest discover -s tests`，65 项，1 skipped）、
+  `lab/labops/host`（`npm test` 48 项、`npm run test:integration` 通过）。
+
+站侧生效步骤（需管理员）：
+
+1. 如需成员令牌，在 `C:\ProgramData\lab\labops\config.json` 增加 `ui_users`
+   （每个令牌 ≥32 字符；不写进日志/聊天/仓库），保持 `ui_token` 不变。
+2. 重启 `LABOPS-Agent` 计划任务；现有 `ui_token` 继续以 `ui_user`（默认 `admin`）登录。
+3. 打开面板确认右上角显示 `@admin`（或成员名）；提交一条请求后检查
+   `archive/` 请求 JSON 的 `user` 与 `decisions.jsonl` 的 `request.submit` 行。

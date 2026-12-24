@@ -1,9 +1,9 @@
 ---
 name: labops-shadow
-description: Review a proposed Windows command for the shared lab workstation and return a labops shadow decision (tier, allow/deny/queue, reasons). Use when a member asks for software installation, Windows-only commands, environment repair, or whether an operation is permitted. Executes only through gated labd tools; T3 is hard-deny.
+description: Review a proposed Windows command for the shared lab workstation and return a labops review decision (tier, allow/deny/queue, reasons). Use when a member asks for software installation, Windows-only commands, environment repair, or whether an operation is permitted. Executes only through gated labd tools; T3 is hard-deny.
 ---
 
-# labops shadow review
+# labops review
 
 Use this skill whenever a member asks for an operation on the shared workstation:
 installing software, running a Windows-only tool, changing an environment, or
@@ -51,8 +51,8 @@ guess a path or a shell.
 ```json
 {
   "request_id": "req-20261204-001",
-  "mode": "shadow",
-  "summary": "Install a Python package into the member workspace (shadow review only).",
+  "mode": "review",
+  "summary": "Install a Python package into the member workspace (review only).",
   "steps": [
     {
       "command": "python -m pip install --target <LAB_WORKSPACE>\\py numpy",
@@ -60,13 +60,12 @@ guess a path or a shell.
       "tier": "T2",
       "decision": "queue",
       "confidence": 0.86,
-      "reasons": ["安装/升级软件", "reviewer: 需要确认 target 目录"],
+      "reasons": ["安装/升级软件", "reviewer: target 目录不明确"],
       "executed": false
     }
   ],
   "overall": "queue",
-  "next": "human_review",
-  "notes": ["No snapshot exists yet; do not run the install."]
+  "notes": ["Gate returned queue; do not execute. Report the reasons and stop."]
 }
 ```
 
@@ -86,16 +85,20 @@ guess a path or a shell.
   missing from the blacklist.
 - **Snapshot limit.** T1/T2 `labops_exec` jobs snapshot `cwd`; if the snapshot is
   refused, the job fails without executing. Do not try to bypass it.
+- **No extra gates.** Project principle: freedom, automation, minimal constraints,
+  minimal human intervention. Do not invent approval steps or extra restrictions
+  for ordinary requests.
 
 ## Decision guide
 
 | Result | What to say |
 |---|---|
 | T0 allow | Read-only; safe to submit through the tool. |
-| T1/T2 allow | Approved by the gate; execution is snapshotted and auto-rolls back on failure. |
+| T1 allow | Workspace-scoped mutation; auto-allowed with a snapshot/rollback. |
+| T2 allow | Reviewer approved; execution is snapshotted and auto-rolls back on failure. |
 | T3 deny | Blocked category; do not retry or rephrase. |
-| T4 queue | Untrusted code; needs a sandbox that does not exist yet. |
-| queue | Needs snapshot, human review, a license, or an interactive session. |
+| T4 queue | Untrusted code; this agent does not run it. Report and stop. |
+| queue | Not auto-allowed; report the gate reasons and stop. |
 | tool_error | Gate unavailable or invalid; deny and ask to retry later. |
 
 ## Failure handling

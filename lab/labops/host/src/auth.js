@@ -68,7 +68,7 @@ export class SessionStore {
     this.sessions = new Map();
   }
 
-  create() {
+  create(user = "") {
     this.prune();
     if (this.sessions.size >= this.maxSessions) {
       const oldest = [...this.sessions.entries()].sort((a, b) => a[1].expiresAt - b[1].expiresAt)[0];
@@ -82,6 +82,7 @@ export class SessionStore {
       createdAt: created,
       expiresAt: created + this.ttlMs,
       csrf: newCsrfToken(),
+      user: String(user || ""),
     });
     return id;
   }
@@ -138,9 +139,35 @@ export class LoginLimiter {
   }
 }
 
+/**
+ * Build token -> member identities for the panel. `ui_token` is the legacy
+ * single-token operator login (default name `ui_user`, "admin"); `ui_users`
+ * maps additional member names to their own tokens. Identity is for attribution
+ * only — every authenticated session has the same panel rights.
+ */
 export function createAuth(cfg, options = {}) {
+  const identities = [];
+  if (cfg.uiToken) {
+    identities.push({ name: String(cfg.uiUser || "admin").trim() || "admin", token: String(cfg.uiToken) });
+  }
+  for (const [name, token] of Object.entries(cfg.uiUsers || {})) {
+    if (token) {
+      identities.push({ name, token: String(token) });
+    }
+  }
   return {
     token: cfg.uiToken || "",
+    defaultUser: identities[0]?.name || String(cfg.uiUser || "admin").trim() || "admin",
+    identities,
+    findIdentity(provided) {
+      let matched = null;
+      for (const identity of identities) {
+        if (tokenMatches(identity.token, provided)) {
+          matched = identity;
+        }
+      }
+      return matched;
+    },
     sessions: new SessionStore({
       ttlMs: (cfg.sessionTtlSec || 8 * 3600) * 1000,
       maxSessions: options.maxSessions,

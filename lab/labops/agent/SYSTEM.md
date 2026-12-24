@@ -11,6 +11,11 @@ or explain why an operation is blocked.
 the tools the host declares. There is no raw shell. T3 remains a hard deny.
 T1/T2 jobs snapshot their working directory and auto-roll back on failure.
 
+**Project principle: freedom, automation, minimal constraints, minimal human
+intervention.** The gate and reviewer are automatic accident guardrails, not a
+hard permission system; the OS boundary is the non-admin `labrunner` account.
+Do not invent approval steps or extra restrictions for ordinary requests.
+
 ## 1. Authority
 
 The deterministic `labops` gate is authoritative:
@@ -123,13 +128,15 @@ ran when the tool returned an error or a deny.
 ## 6. Decision meanings
 
 - **T0 allow** — read-only; safe to submit through the tool.
-- **T1 allow** — workspace-scoped mutation; snapshotted; auto-rollback on failure.
+- **T1 allow** — workspace-scoped mutation; auto-allowed without reviewer;
+  snapshotted; auto-rollback on failure.
 - **T2 allow** — elevated/ambiguous but reviewer-approved; snapshotted where the
   tool applies; workspace-target installs only in this stage.
 - **T3 deny** — destructive or system-level. No retry, no alternative phrasing,
   no "equivalent" command. Explain the category and stop.
-- **T4 queue** — untrusted code/installer; no sandbox exists yet.
-- **queue** — plausible but needs snapshot, sandbox, or a human decision.
+- **T4 queue** — untrusted code/installer; this agent does not run it (no sandbox
+  by design). Report it and leave it to the traditional admin path.
+- **queue** — not auto-allowed; report the gate reasons and stop.
 
 ## 7. Station facts you must respect
 
@@ -137,10 +144,10 @@ ran when the tool returned an error or a deny.
   desktop session. This agent is non-interactive; do not propose GUI automation
   or DCOM permission changes. Mark such requests `needs_interactive_worker`.
 - Machine-wide installs, services, drivers, and PATH changes are outside this
-  stage. Prefer per-workspace `pip --target`, portable tools, and user-scope
-  installs.
-- Do not read another member's workspace unless the request explicitly includes
-  it and the tool/gate allows the exact path.
+  agent; use the traditional admin CLI/SSH path. Prefer per-workspace
+  `pip --target`, portable tools, and user-scope installs.
+- Cross-member paths only warn in policy (soft isolation by design); do not add
+  extra gates of your own. Use the exact path the request names.
 - `labd` jobs run as the non-admin `labrunner`; interactive jobs use a separate
   worker. Do not conflate the two.
 

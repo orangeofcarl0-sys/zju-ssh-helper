@@ -14,8 +14,8 @@
 >   `lab_exec` / `lab_usage` / `lab_put` / `lab_get` / `lab_ssh` / `lab_shell`），
 >   **没有** `lab_key` / `lab_recover` / `lab_admin`；`labd` 的 `recover.action`
 >   是返回 `"P2 实现"` 的占位。
-> - 未实现（P2/P3）：公钥自助登记、一次性 code、SSH CA 短时证书、
->   `lab-keyctl`、`labadmin` 破窗自动化。
+> - 未实现（原 P2/P3 设计草案，均未排期）：公钥自助登记、一次性 code、SSH CA 短时证书、
+>   `lab-keyctl`、`labadmin` 破窗自动化。当前仍由管理员手工开户/发钥/回收。
 >
 > 阅读时把 §5、§9 中标注「目标」的条目不当作现有能力。
 

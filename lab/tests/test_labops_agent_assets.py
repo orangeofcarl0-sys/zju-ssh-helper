@@ -1,7 +1,7 @@
 """Static checks for the station-side Pi agent prompt assets.
 
-These tests keep the skill frontmatter loadable and the shadow invariants from
-drifting.  They do not test a host process; the host is not implemented yet.
+These tests keep the skill frontmatter loadable and the Stage-D contract from
+drifting.
 """
 from __future__ import annotations
 

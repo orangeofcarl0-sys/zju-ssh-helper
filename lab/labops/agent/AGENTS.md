@@ -43,7 +43,12 @@ shared Windows workstation. It executes only through the declared labd tools.
   approval.
 - No policy, skill, or gate edits from inside a session.
 - T3 remains a hard deny. T1/T2 writes snapshot cwd and auto-roll back on failure.
-- Machine-wide installs/services remain out of scope until P4.
+- Member isolation is intentionally soft: cross-member cwd only warns, never
+  denies; sharing and collaboration are part of the project's freedom.
+- Machine-wide installs, services, and drivers stay in the traditional admin
+  CLI/SSH path; the agent does not take them over.
+- Project principle: freedom, automation, minimal constraints, minimal human
+  intervention. Do not add approval steps or extra restrictions.
 
 ## Pointers
 

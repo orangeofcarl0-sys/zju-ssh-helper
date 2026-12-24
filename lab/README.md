@@ -28,7 +28,7 @@ ZCode/Claude/Codex                Windows
                                     labd (root, SQLite, Unix socket)
                                     ├ labd-client (每用户)
                                     ├ labd-exec-tcp (labexec, /run/labd-exec/exec.sock)
-                                    └ lab-guard (P2)
+                                    └ lab-guard（未规划）
 ```
 
 关键点：

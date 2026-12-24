@@ -77,6 +77,7 @@
       <span id="connection" class="conn is-pending" role="status">
         <span class="conn-dot"></span><span id="connection-text">SSE 连接中</span>
       </span>
+      <span id="user-chip" class="chip chip-muted" title="当前登录身份">…</span>
       <span id="model-chip" class="chip" title="当前 operator 模型">模型 …</span>
       <span id="reviewer-chip" class="chip chip-muted" title="reviewer 状态">reviewer …</span>
       <button id="theme-toggle" class="icon-button" type="button" title="切换深浅主题" aria-label="切换深浅主题">
@@ -292,8 +293,8 @@
           </select>
         </label>
         <label class="field">
-          <span>请求人</span>
-          <input id="request-user" name="user" type="text" placeholder="例如 member" autocomplete="off">
+          <span>请求人（登录身份）</span>
+          <input id="request-user" name="user" type="text" placeholder="登录后自动填入" autocomplete="off" readonly>
         </label>
         <label class="field field-wide">
           <span>工作目录 cwd</span>

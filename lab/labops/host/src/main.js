@@ -21,7 +21,7 @@ const VERSION = PKG.version;
 
 function usage() {
   return [
-    "labops-host — station-side shadow agent (Pi Durable)",
+    "labops-host — station-side labops operator (Pi Durable)",
     "",
     "Usage: node src/main.js [--selftest|--verify-audit|--version|--help]",
     "",
@@ -59,7 +59,7 @@ async function selftest() {
     throw new Error(`gate selftest 失败：${JSON.stringify(gate.decision)}`);
   }
   if (gate.decision.executed !== false) {
-    throw new Error("gate selftest 返回了非 shadow 决策");
+    throw new Error("gate selftest 返回了非法决策");
   }
 
   const sqlitePath = path.join(dirs.stateDir, "selftest.sqlite");
@@ -91,8 +91,9 @@ async function run() {
   if (!cfg.model) {
     throw new Error("缺少 LABOPS_AGENT_MODEL（provider/model-id）；先看 agent/agent.env.example");
   }
-  if (!cfg.uiToken || cfg.uiToken.length < 32) {
-    throw new Error("缺少 LABOPS_UI_TOKEN（至少 32 字符）；mirrored 后 loopback 对 WSL 成员可见，必须鉴权");
+  const identities = (cfg.uiToken ? 1 : 0) + Object.keys(cfg.uiUsers || {}).length;
+  if (!identities) {
+    throw new Error("缺少 UI 令牌（ui_token 或 ui_users，令牌至少 32 字符）；mirrored 后 loopback 对 WSL 成员可见，必须鉴权");
   }
   const dirs = ensureStateDirs(cfg);
   const logger = createLogger(path.join(dirs.stateDir, "host.log"));
@@ -103,7 +104,7 @@ async function run() {
     model: `${cfg.model.provider}/${cfg.model.modelId}`,
   });
   if (!isLoopback(cfg.uiBind)) {
-    logger.warn("UI 绑定在非回环地址；shadow 阶段应只用 127.0.0.1 + SSH 隧道", {
+    logger.warn("UI 绑定在非回环地址；面板应只绑定 127.0.0.1 + SSH 隧道", {
       bind: cfg.uiBind,
     });
   }

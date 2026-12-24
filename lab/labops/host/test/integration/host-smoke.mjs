@@ -38,6 +38,8 @@ const cfg = {
   model: { provider: "faux", modelId: "faux-1" },
   uiBind: "127.0.0.1",
   uiToken: "smoke-token-0123456789-abcdefghijklmnopqrstuvwxyz",
+  uiUser: "admin",
+  uiUsers: { lzy: "member-token-0123456789-abcdefghijklmnopqrstuvwxyz" },
   sessionTtlSec: 3600,
   reviewerConfigured: false,
 };
@@ -128,6 +130,7 @@ const login = await fetch(`${base}/api/login`, {
 assert.equal(login.status, 200);
 const loginBody = await login.json();
 assert.ok(loginBody.csrf);
+assert.equal(loginBody.user, "admin");
 const cookie = login.headers.getSetCookie()[0].split(";")[0];
 assert.match(cookie, /^labops_session=/);
 const authHeaders = { Cookie: cookie };
@@ -135,6 +138,21 @@ const authHeaders = { Cookie: cookie };
 const status = await (await fetch(`${base}/api/status`, { headers: authHeaders })).json();
 assert.equal(status.mode, "controlled");
 assert.equal(status.executed, true);
+assert.equal(status.user, "admin");
+
+const memberLogin = await fetch(`${base}/api/login`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ token: cfg.uiUsers.lzy }),
+});
+assert.equal(memberLogin.status, 200);
+const memberBody = await memberLogin.json();
+assert.equal(memberBody.user, "lzy");
+const memberCookie = memberLogin.headers.getSetCookie()[0].split(";")[0];
+const memberSession = await (
+  await fetch(`${base}/api/session`, { headers: { Cookie: memberCookie } })
+).json();
+assert.equal(memberSession.user, "lzy");
 
 const html = await (await fetch(`${base}/`, { headers: authHeaders })).text();
 assert.match(html, /labops/);
@@ -163,12 +181,17 @@ const noCsrf = await fetch(`${base}/api/requests`, {
 assert.equal(noCsrf.status, 403);
 const submitted = await fetch(`${base}/api/requests`, {
   method: "POST",
-  headers: { ...authHeaders, "Content-Type": "application/json", "X-CSRF-Token": loginBody.csrf },
-  body: JSON.stringify({ command: "dir", cwd: "D:/lab-data/smoke" }),
+  headers: { Cookie: memberCookie, "Content-Type": "application/json", "X-CSRF-Token": memberBody.csrf },
+  body: JSON.stringify({ command: "dir", cwd: "D:/lab-data/smoke", user: "spoofed" }),
 });
 const submittedBody = await submitted.text();
 assert.equal(submitted.status, 200, submittedBody);
 assert.ok(JSON.parse(submittedBody).request_id);
+assert.equal(JSON.parse(submittedBody).user, "lzy");
+const inboxFiles = fs.readdirSync(path.join(stateDir, "inbox")).filter((name) => name.endsWith(".json"));
+assert.equal(inboxFiles.length, 1);
+const savedRequest = JSON.parse(fs.readFileSync(path.join(stateDir, "inbox", inboxFiles[0]), "utf8"));
+assert.equal(savedRequest.user, "lzy");
 
 const sse = await fetch(`${base}/api/stream/decisions`, { headers: authHeaders });
 const reader = sse.body.getReader();

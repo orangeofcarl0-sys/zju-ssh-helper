@@ -1,7 +1,7 @@
-"""Shadow-mode policy pipeline: classifier -> reviewer -> decision.
+"""Policy pipeline: classifier -> reviewer -> decision.
 
-No command is executed here.  This module exists to collect decisions and
-red-team evidence before the admin executor and snapshot story are built.
+The gate itself never executes.  In Stage D the host's labops_exec/labops_submit
+tools submit an allowed request to labd, where snapshots and audit live.
 """
 from __future__ import annotations
 
@@ -32,6 +32,11 @@ class Gate:
         # T0 is cheap, read-only and safe to auto-allow even without a reviewer.
         if base.tier == "T0":
             return base
+        # T1 is workspace-scoped mutation: auto-allow and rely on the executor
+        # snapshot/rollback for the workspace, keeping ordinary work frictionless.
+        if base.tier == "T1":
+            reasons = list(base.reasons) + ["工作区内变更自动放行（快照兜底）"]
+            return Decision("T1", "allow", reasons, "classifier", 1.0, self.shadow)
 
         review: Review = self.reviewer.review(request, base)
         reasons = list(base.reasons) + [f"reviewer: {r}" for r in review.reasons]

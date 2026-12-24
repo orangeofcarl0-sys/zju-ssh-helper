@@ -1,6 +1,8 @@
-# P1 状态快照（2026-12-02）
+# P1 状态快照（2026-12-02；2026-12-24 复核）
 
 > **这是什么**：工作站编排层 P1 的**状态快照**与实测记录，不是长期操作手册。
+> 第 1–7 节保留 2026-12-02 的实测记录；§8 已按当前项目语义（自由、自动、最少约束
+> 与最少人员介入）和 labops Stage D 现状重新复核。
 > 长期事实见 [`../lab/README.md`](../lab/README.md)、[`../lab/deploy/README.md`](../lab/deploy/README.md)、
 > [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)；身份策略见
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)。
@@ -183,13 +185,28 @@ Windows:
 
 ---
 
-## 8. 仍未做
+## 8. 仍未做（2026-12-24 复核）
+
+### 保留为运维待办
 
 1. 成员账户 sudo 收窄与一人一钥迁移（进度与细节只在私有 `group/ops`）。
-2. `lab-keyctl` / `lab_key` / 自助 enrollment 未实现。
-3. MATLAB 的独立执行通道仍是 legacy worker；P2 可做 typed MATLAB runner。
-4. P2：lab-guard/回收站、软配额、notify/反向唤醒、watchdog、审计锚点、restic/VSS。
-5. 第二台工作站的完整安装演练。
+2. 第二台工作站的完整安装演练；§4 的“二次认证全流程（校外 + 真实短信）”也仍待验证。
+
+### 条件触发，暂不排期
+
+3. MATLAB 独立 typed runner：`labctl run matlab` 的 legacy worker 已可用，许可证又绑定
+   管理员交互账户；只有换成网络/并发许可证或 legacy worker 不够用时再评估。
+4. 自助 enrollment（`lab-keyctl` / `lab_key`）：当前管理员开户/发钥流程可用；只有成员规模
+   扩大或管理员长期不可用时才需要。
+
+### 旧 P2 清单不再作为规划（按新语义收敛）
+
+- `lab-guard` 本地拦截、软配额、回收站：增加事前约束/审批，与“自由、自动、最少约束与
+  最少人员介入”冲突，不排期。
+- restic/VSS 系统级快照：labops 明确不做 VSS/沙箱；T1/T2 使用 cwd 文件级快照 + 失败回滚，
+  不排期。
+- notify/反向唤醒、watchdog、审计锚点：属于运维增强，不阻塞当前使用；需要时单独立项
+  评估，不再挂在本路线下。
 
 ---
 

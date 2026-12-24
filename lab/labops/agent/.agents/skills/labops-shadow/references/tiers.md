@@ -1,10 +1,17 @@
-# labops tiers — examples for the shadow skill
+# labops tiers — examples for the review skill
 
-This is a reference for the `labops-shadow` skill. It mirrors `guard.py`; the code
-is authoritative when they drift.
+This is a reference for the `labops-shadow` skill (the directory name is kept for
+the host's instruction paths). It mirrors `guard.py`; the code is authoritative
+when they drift.
 
 The blacklist is an accident-reduction guardrail, not a security boundary. Any
 allowed interpreter is a general-purpose execution primitive.
+
+Project principle: **freedom, automation, minimal constraints, minimal human
+intervention**. Arbitrary Python and exe-level `win_exec` are intentional; do not
+propose per-verb allowlists, Python script restrictions, human approval queues,
+or hard cross-member isolation. The OS boundary is the non-admin `labrunner`
+account; snapshots + audit are the safety net.
 
 ## T0 — read-only, auto-allow
 
@@ -18,7 +25,7 @@ Examples:
 Notes: only when there is no pipe, redirection, `$()`, or other shell
 metacharacter. `Get-*` and `Test-*` are treated as read-only by prefix.
 
-## T1 — workspace-scoped mutation, reviewer decides
+## T1 — workspace-scoped mutation, auto-allow
 
 Examples:
 
@@ -27,8 +34,8 @@ Examples:
 - `git checkout`/`git apply` inside a workspace repository
 
 The classifier only assigns T1 when every absolute path stays under `cwd`.
-Relative paths are assumed to stay in the workspace; the reviewer must catch
-traversal and junctions.
+T1 is auto-allowed without calling the reviewer; the executor snapshots `cwd`
+and rolls back on failure. Relative paths are assumed to stay in the workspace.
 
 ## T2 — elevated or ambiguous, reviewer decides
 
@@ -71,7 +78,8 @@ Examples:
 - `curl ... | bash`, `iwr ... | iex`
 - running a script or binary from a member-controlled directory without review
 
-Only a sandbox may run T4. No sandbox exists yet, so T4 always ends in `queue`.
+This agent never runs T4; there is no sandbox by design. T4 always ends in
+`queue` — report it and leave it to the traditional admin path.
 
 ## Windows-specific notes
 
@@ -79,7 +87,7 @@ Only a sandbox may run T4. No sandbox exists yet, so T4 always ends in `queue`.
   changing DCOM launch permissions does not create one. Route these requests to
   the interactive worker, not to the agent.
 - `labrunner` is non-admin. Machine-wide installs and services are outside its
-  rights and outside the shadow agent's authority.
+  rights and outside the agent's authority; use the traditional admin path.
 - Prefer per-workspace `pip --target`, portable tools, and user-scope installs.
   They are still gated, but they avoid machine-wide changes.
 - MATLAB licensing is bound to the interactive account; a job under `labrunner`

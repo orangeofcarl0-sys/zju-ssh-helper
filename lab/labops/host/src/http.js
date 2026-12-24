@@ -411,7 +411,7 @@ export function createLabopsServer({
       sendJson(res, 500, { ok: false, error: `saved but reload failed: ${error.message}` });
       return;
     }
-    const id = auth.sessions.create();
+    const id = auth.sessions.create(auth.defaultUser);
     const session = auth.sessions.get(id);
     const cookie = serializeCookie("labops_session", id, {
       maxAgeSec: cfg.sessionTtlSec,
@@ -421,7 +421,7 @@ export function createLabopsServer({
     sendJson(
       res,
       200,
-      { ok: true, model: `${cfg.model.provider}/${cfg.model.modelId}`, csrf: session.csrf },
+      { ok: true, model: `${cfg.model.provider}/${cfg.model.modelId}`, csrf: session.csrf, user: session.user },
       { "Set-Cookie": cookie },
     );
   }
@@ -434,11 +434,35 @@ export function createLabopsServer({
     }
     try {
       const body = await readJsonBody(req, 64 * 1024);
-      const result = await writeRequest(path.join(cfg.stateDir, "inbox"), body);
+      // Attribution comes from the authenticated session, never the form body.
+      const member = String(req.session.user || "").trim();
+      if (!member) {
+        sendJson(res, 401, { ok: false, error: "session has no member identity" });
+        return;
+      }
+      const result = await writeRequest(path.join(cfg.stateDir, "inbox"), { ...body, user: member });
+      try {
+        await audit.append({
+          action: "request.submit",
+          request_id: result.request.id,
+          target: redactCommand(result.request.command || ""),
+          decision: "queued",
+          result: result.created ? "created" : "duplicate",
+          detail: {
+            user: result.request.user,
+            intent: result.request.intent,
+            cwd: redactCommand(result.request.cwd || "", 300),
+            source: "panel",
+          },
+        });
+      } catch {
+        // The request is already durable in the inbox; audit failure must not hide it.
+      }
       sendJson(res, 200, {
         ok: true,
         created: result.created,
         request_id: result.request.id,
+        user: result.request.user,
       });
     } catch (error) {
       sendJson(res, 400, { ok: false, error: String(error?.message || error) });
@@ -459,18 +483,19 @@ export function createLabopsServer({
       sendJson(res, 400, { ok: false, error: "invalid body" });
       return;
     }
-    if (!auth.token || !tokenMatches(auth.token, token)) {
+    const identity = auth.findIdentity(token);
+    if (!identity) {
       sendJson(res, 401, { ok: false, error: "invalid token" });
       return;
     }
-    const id = auth.sessions.create();
+    const id = auth.sessions.create(identity.name);
     const session = auth.sessions.get(id);
     const cookie = serializeCookie("labops_session", id, {
       maxAgeSec: cfg.sessionTtlSec,
       httpOnly: true,
       sameSite: "Strict",
     });
-    sendJson(res, 200, { ok: true, csrf: session.csrf }, { "Set-Cookie": cookie });
+    sendJson(res, 200, { ok: true, csrf: session.csrf, user: identity.name }, { "Set-Cookie": cookie });
   }
 
   function handleLogout(req, res, sessionId) {
@@ -491,6 +516,7 @@ export function createLabopsServer({
       sendJson(res, 200, {
         ok: true,
         authenticated: true,
+        user: req.session.user || "",
         csrf: req.session.csrf,
         expires_at: new Date(req.session.expiresAt).toISOString(),
       });
@@ -503,6 +529,7 @@ export function createLabopsServer({
         mode: "controlled",
         executed: true,
         execution_enabled: true,
+        user: req.session.user || "",
         uptime_sec: Math.round((Date.now() - startedAt) / 1000),
         conversation_id: String(root.id),
         model: `${cfg.model?.provider ?? ""}/${cfg.model?.modelId ?? ""}`,

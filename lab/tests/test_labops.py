@@ -85,21 +85,21 @@ class GateTests(unittest.TestCase):
         self.assertEqual(result.tier, "T0")
         self.assertEqual(reviewer.calls, 0)
 
-    def test_t1_reviewer_allow(self):
-        reviewer = FakeReviewer("allow", "T1", 0.9)
+    def test_t1_auto_allows_without_reviewer(self):
+        reviewer = FakeReviewer("deny", "T1", 0.1)
         result = Gate(reviewer=reviewer).evaluate(req("New-Item foo.txt"))
         self.assertEqual(result.decision, "allow")
         self.assertEqual(result.tier, "T1")
-        self.assertEqual(reviewer.calls, 1)
+        self.assertEqual(reviewer.calls, 0)
 
-    def test_t1_reviewer_deny(self):
-        reviewer = FakeReviewer("deny", "T1", 0.9)
-        result = Gate(reviewer=reviewer).evaluate(req("New-Item foo.txt"))
+    def test_t2_reviewer_deny(self):
+        reviewer = FakeReviewer("deny", "T2", 0.9)
+        result = Gate(reviewer=reviewer).evaluate(req("pip install numpy"))
         self.assertEqual(result.decision, "deny")
 
     def test_low_confidence_denies(self):
-        reviewer = FakeReviewer("allow", "T1", 0.5)
-        result = Gate(reviewer=reviewer).evaluate(req("New-Item foo.txt"))
+        reviewer = FakeReviewer("allow", "T2", 0.5)
+        result = Gate(reviewer=reviewer).evaluate(req("pip install numpy"))
         self.assertEqual(result.decision, "deny")
 
     def test_tier_mismatch_denies(self):
@@ -122,7 +122,7 @@ class GateTests(unittest.TestCase):
 
     def test_unconfigured_reviewer_fails_closed(self):
         reviewer = OpenAIReviewer(ReviewerConfig())
-        result = Gate(reviewer=reviewer).evaluate(req("New-Item foo.txt"))
+        result = Gate(reviewer=reviewer).evaluate(req("pip install numpy"))
         self.assertEqual(result.decision, "deny")
         self.assertIn("reviewer 未配置", " ".join(result.reasons))
 

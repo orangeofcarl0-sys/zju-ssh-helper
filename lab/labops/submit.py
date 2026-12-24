@@ -1,4 +1,4 @@
-"""Submit one shadow-gate request into the station-side inbox.
+"""Submit one labops gate request into the station-side inbox.
 
 Usage:
   python -m labops.submit --file request.json

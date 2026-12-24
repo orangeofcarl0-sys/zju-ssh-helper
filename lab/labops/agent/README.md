@@ -7,6 +7,23 @@
 > Agent 只能通过 `labops_exec` / `labops_submit` 执行白名单/typed 作业；
 > T3 硬拒绝，T1/T2 快照并在失败时自动回滚；没有管理员 shell，没有管理员 token。
 
+## 0. 设计语义
+
+本项目的第一原则是 **自由、自动、最少约束、最少人员介入**：
+
+- **自由**：保留任意 Python 与 `win_exec` 的 exe 级白名单；不做 per-verb/参数级收紧，
+  不做 Python 脚本限制；跨成员 cwd 只 `warn` 不 `deny`，共享和协作是设计目标。
+- **自动**：T0 自动放行，T1（工作区内变更）自动放行并靠快照兜底，T2 由 reviewer
+  自动判定；`allow` 后直接提交 labd，不设人工审批队列、工单或“批准/拒绝”按钮。
+- **最少约束与介入**：只保留 T3 硬拒绝、无 shell 工具与非管理员 `labrunner` 这一 OS
+  边界；拒绝/失败返回可读原因；管理员只在机器级操作、系统故障或成功后的手工回滚时介入。
+- **可审计、可回滚**：所有 gate/执行写哈希链审计；T1/T2 写前快照 cwd，失败自动回滚；
+  成功但改错用管理员 `labops-snapshot.ps1 -Restore <job_id>` 恢复。
+
+明确不做（不是缺口，详见 [`TAKEOVER-PLAN.md`](TAKEOVER-PLAN.md) §6）：per-verb/Python
+收紧、人工审批、成员硬隔离、HMAC 执行票据、沙箱/VSS、`labops-admin` typed ops 服务。
+机器级安装/服务/驱动不交给 agent，继续走传统管理员 CLI/SSH。
+
 ## 1. 形态
 
 ```text
@@ -14,7 +31,7 @@ inbox/*.json ──(1s poll)──> host（Node，Windows，labops-shadow 账户
                               │  Pi Durable harness + SQLite + resume()
                               │  tools = gate + status/jobs/logs + submit/exec
                               │  audit/decisions.jsonl（哈希链）
-                              └─ HTTP 127.0.0.1:8765（只读 + SSE）
+                              └─ HTTP 127.0.0.1:8765（token 登录；只读 + 请求入队）
                                    ├ 转录（root.watch / entries）
                                    ├ 任务图（observeTaskGraph）
                                    └ 决策（审计尾部）
@@ -72,6 +89,11 @@ inbox/*.json ──(1s poll)──> host（Node，Windows，labops-shadow 账户
    站侧 `config.json` / `runtime.json` 写 `model`、`provider_base_url`、
    `ui_port` 等；环境变量优先。密钥只写 `runtime.json`（ACL 限制，安装器的
    一次性 setup 页面录入），不进仓库/命令行/日志。
+   面板身份（只做归属，不做权限分级）：`ui_token` 仍作为默认身份登录（名字由
+   `ui_user` 指定，默认 `admin`）；如需区分成员，在 `config.json` 增加
+   `"ui_users": { "<member>": "<32+ 字符令牌>" }`（或环境变量 `LABOPS_UI_USERS`
+   的 JSON）。每个令牌登录后 session 带 member 名，面板右上角显示 `@member`，
+   面板提交请求时 `request.user` 由登录身份覆盖并将 `request.submit` 写入审计。
 5. **gate**：宿主用 `spawn(python, ["-m","labops"])`，stdin 单行 JSON，
    `cwd=<LAB_REPO>/lab`；30s 超时；任何失败 fail-closed 为 deny。
 6. **持久化**：`agent.sqlite` 在状态目录；一个存储只有一个写进程。
@@ -143,7 +165,7 @@ python -m labops.submit --file request.json
 
 | 端点 | 内容 |
 |---|---|
-| `GET /api/status` | 版本、模型、uptime、决策/任务计数、reviewer 状态 |
+| `GET /api/status` | 版本、模型、当前登录身份、uptime、决策/任务计数、reviewer 状态 |
 | `GET /api/overview` | labd 队列/运行数/磁盘/worker 数（host 侧 5s 缓存，失败回退旧值） |
 | `GET /api/entries?limit=&cursor=` | 转录分页（`cursor` 原样回传） |
 | `GET /api/tasks` | 最近一次任务图快照 |
@@ -152,7 +174,8 @@ python -m labops.submit --file request.json
 | `GET /api/jobs` | labd 作业列表（operator 全量，只读） |
 | `GET /api/jobs/:id/logs` | 作业日志尾部（`?download=1` 下载文本） |
 | `GET /api/snapshots` | 快照列表（只读；恢复走管理员 CLI） |
-| `POST /api/requests` | 管理员 session + CSRF，把 JSON 写入 inbox |
+| `GET /api/session` | 当前 session 的 `user`、CSRF、过期时间 |
+| `POST /api/requests` | 登录 session + CSRF，把 JSON 写入 inbox；`request.user` 取登录身份，忽略表单自报 |
 | `GET /api/stream/{transcript,tasks,decisions}` | SSE 变更信号（前端重取快照） |
 
 只有 `POST /api/login`、`/api/logout`、`/api/requests`（入队，不直接执行）。
@@ -167,8 +190,9 @@ python -m labops.submit --file request.json
 - KPI：队列、运行中、近期完成、拒绝、快照、磁盘剩余（`/api/overview`，5s 缓存）；uptime 移到底栏。
 - 五个标签页：作业（表 + 详情抽屉/日志/快照/日志下载）、决策（tier/decision/reasons）、
   转录（消息流 + 自动跟随/加载更早）、快照（cwd/大小/auto-rollback）、任务图。
-- 新建请求：表单填写 `intent`、`user`、`cwd`、`command`、`argv`（每行一个）、
-  timeout，并实时预览 JSON；提交仍走 `POST /api/requests` + CSRF。
+- 新建请求：表单填写 `intent`、`cwd`、`command`、`argv`（每行一个）、
+  timeout，并实时预览 JSON；`请求人`锁定为登录身份（`state.user`），提交仍走
+  `POST /api/requests` + CSRF。
 - 主题：`public/theme.js` 在 CSS 前应用 `localStorage` 或系统深浅色，避免闪烁；
   只改 `data-theme`，不引入外部字体/图标。图标为内联 SVG sprite。
 
@@ -207,6 +231,8 @@ python -m labops.submit --file request.json
 ```
 
 约束：一次一条；原样传给 gate；`tier`/`decision` 不得改写；gate 不可用即 deny。
+`shadow`/`executed` 是 gate 协议的兼容字段：gate 自身永不执行，是否提交由宿主的
+`labops_exec`/`labops_submit` 在拿到 `allow` 后决定。
 
 ## 7. 安全清单
 
@@ -222,24 +248,29 @@ python -m labops.submit --file request.json
 - [x] T1/T2 快照、失败自动回滚、超限 fail closed；管理员可用
   `lab/windows/labops-snapshot.ps1 -List/-Restore <job_id>` 手动恢复。
 - [x] 快照保留策略已进执行器（默认 14 天 / 20GB，启动和建快照前清理）。
-- [ ] 整机重启回归（mirrored WSL → executor → host → 外部 SSH/面板）。
-- [ ] `labops_submit` 仍是任意 Python、`win_exec` 仍是按 exe 白名单；扩大范围前要收紧到
-  per-verb/参数路径检查或做沙箱。
+- [x] 整机重启回归（mirrored WSL → executor → host → 外部 SSH/面板）。
+- [x] 任意 Python 与 exe 级 `win_exec` 白名单是设计选择（不做 per-verb/沙箱收紧，见 §0）。
+- [x] T1（工作区内变更）自动放行并保留快照回滚；T2 仍由 reviewer 自动判定。
+- [x] 成员身份（只做归属）：多令牌映射成员、session 带 user、`request.user` 由登录身份
+  覆盖、面板显示 `@member`、`request.submit` 入哈希链审计；不做权限分级/审批/隔离。
 
-## 8. 下一步
+## 8. 下一步与已接受取舍
 
-四项站侧验收（mirrored、真实 provider E2E、安装器、resume 演练）的详细命令、
-预期输出与回滚见 [`ACCEPTANCE.md`](ACCEPTANCE.md)。若要让 Pi Durable 从 shadow
-升级为**接管日常运维**（受控执行、票据、快照、面板审批），见
-[`TAKEOVER-PLAN.md`](TAKEOVER-PLAN.md)：分期路线、工具面、安全边界与验收清单。
+站侧验收（mirrored、真实 provider E2E、安装器、resume、整机重启）的详细命令、
+预期输出与记录见 [`ACCEPTANCE.md`](ACCEPTANCE.md)；设计定位、当前边界与明确不做
+清单见 [`TAKEOVER-PLAN.md`](TAKEOVER-PLAN.md)。
 
 摘要：
 
 - Stage D 已部署：真实 provider E2E、面板、桌面入口、快照自动回滚和手动恢复 CLI
-  都已完成（见 `ACCEPTANCE.md` §G）。
-- 还需要一次整机重启回归（mirrored WSL → executor → host → 外部 SSH/面板）：
-  重启后以管理员运行 `lab/windows/verify-labops-boot.ps1`，它检查两个计划任务、
-  面板 401/登录、`/api/overview`、`/api/jobs` 和 2222 可达性；外部 LAN SSH
-  仍需从另一台机器验证。
-- 扩大 T2 到机器级安装、服务/驱动之前，先收紧执行边界并补 HMAC 执行票据/
-  审批流（P4，见 `TAKEOVER-PLAN.md`）。
+  都已完成（见 `ACCEPTANCE.md` §F/G）。
+- 整机重启回归已通过（2026-12-24，`verify-labops-boot.ps1` `ok=true, failed=0`；
+  见 `ACCEPTANCE.md` §H.1）；外部 LAN SSH 仍需从另一台机器验证。
+- 成员身份（只做归属）已实现：`ui_users` 多令牌 → session 带 member；面板显示
+  `@member`；`request.user` 由登录身份覆盖（表单自报无效）；`request.submit` 写入
+  哈希链审计；不做权限分级、人工审批或成员隔离。
+- T1 自动放行已实现：工作区内变更不再调用 reviewer，仍先快照 cwd、失败自动回滚；
+  T2 继续由 reviewer 自动判定。
+- 剩余可选低摩擦改进：拒绝原因可读/reviewer 故障处理、面板快照恢复入口（CLI 已可用）。
+- 不计划：per-verb/Python 收紧、人工审批、HMAC 票据、沙箱/VSS、管理员 typed ops；
+  机器级操作保持传统管理员 CLI/SSH。

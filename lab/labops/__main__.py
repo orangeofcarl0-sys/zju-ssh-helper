@@ -1,4 +1,4 @@
-"""Shadow-mode CLI: read JSONL requests, print JSONL decisions.
+"""Policy-gate CLI: read JSONL requests, print JSONL decisions.
 
 Example:
   echo '{"id":"1","user":"lzy","command":"dir","cwd":"D:\\\\lab-data\\\\lzy"}' | python -m labops

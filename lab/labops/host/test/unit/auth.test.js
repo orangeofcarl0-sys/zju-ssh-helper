@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   LoginLimiter,
   SessionStore,
+  createAuth,
   parseCookies,
   serializeCookie,
   tokenMatches,
@@ -55,4 +56,21 @@ test("LoginLimiter blocks after the limit", () => {
   assert.equal(limiter.allow("ip"), false);
   now = 1001;
   assert.equal(limiter.allow("ip"), true);
+});
+
+test("createAuth maps legacy and member tokens to attribution identities", () => {
+  const token = "a".repeat(32);
+  const memberToken = "b".repeat(32);
+  const auth = createAuth({
+    uiToken: token,
+    uiUser: "admin",
+    uiUsers: { lzy: memberToken },
+  });
+  assert.equal(auth.findIdentity(token).name, "admin");
+  assert.equal(auth.findIdentity(memberToken).name, "lzy");
+  assert.equal(auth.findIdentity("wrong"), null);
+  assert.equal(auth.defaultUser, "admin");
+
+  const sessionId = auth.sessions.create("lzy");
+  assert.equal(auth.sessions.get(sessionId).user, "lzy");
 });

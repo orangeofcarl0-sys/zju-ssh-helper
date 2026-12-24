@@ -74,7 +74,7 @@
 | `kind=shell`（成员） | **拒绝**；仅管理员 |
 | `kind=container` | **已移除**；不要使用 |
 | 任意大小文件传输、目录同步 | **未实现**；小文件用 `lab_put`/`lab_get`，大目录找管理员 |
-| `lab_key` / `lab_recover` / `lab_admin` | **未实现**（P2 设计） |
+| `lab_key` / `lab_recover` / `lab_admin` | **未实现**（未排期；当前由管理员开户/发钥） |
 
 > 不要对 agent 说「帮我登记 key / 恢复误删 / 改系统」——它做不到。MCP 只做受控作业。
 
@@ -614,8 +614,8 @@ scp -r lab:"/mnt/d/<DATA_ROOT>/<你>/out" .\out
 不要为 `labrunner` 开 DCOM 激活权限。`initialize.instructions` 已写明这条边界。
 
 需要机器级软件时，把名称、版本、用途、许可证发给管理员；由管理员在 RDP/控制台
-安装，或放进 `Public/Tools` 作为共享便携版。后续 `labops` 会把这类操作做成
-“申请 → 审批 → 执行 → 审计”的固定流程。
+安装，或放进 `Public/Tools` 作为共享便携版。`labops` agent 只处理非管理员、
+workspace 范围的日常运维；机器级安装/服务不纳入 agent，也不做人工审批流程。
 
 ---
 
@@ -913,13 +913,13 @@ MCP 固定 `-i` + `BatchMode=yes` + `IdentitiesOnly=yes`，不会弹口令，也
 会入库/审计，可能进日志。不要把密码/token 放 `argv`/`env`/`project_id`。
 
 **Q10：MCP 能恢复误删文件吗？**
-当前不能。`lab_recover` 是 P2；先找管理员，别继续写盘。
+当前不能。`lab_recover` 未排期；先找管理员，别继续写盘。
 
 **Q11：MCP 能反向唤醒我的 agent 吗？**
-P2 才规划；当前没有这个能力。
+当前没有这个能力，也未排期。
 
 **Q12：MCP 会拦截我本机的 `rm` 吗？**
-不会。它只检查提交到 `labd` 的作业；本机动作拦截是 P2 `lab-guard`。
+不会。它只检查提交到 `labd` 的作业；本机动作拦截不做（遵循自由、最少约束）。
 
 **Q13：能把 `labadmin` 密码放进 MCP 配置吗？**
 绝对不行。管理员凭据只留在工作站；MCP 不内置、不分发管理员账户。

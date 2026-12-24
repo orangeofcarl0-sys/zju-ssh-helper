@@ -43,6 +43,45 @@ export function parseModelRef(raw) {
   return { provider: value.slice(0, slash), modelId: value.slice(slash + 1) };
 }
 
+const UI_USER_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** Parse optional `ui_users` ({member: token}); tokens are attribution, not roles. */
+export function parseUiUsers(raw) {
+  if (raw === undefined || raw === null || raw === "") {
+    return {};
+  }
+  let data = raw;
+  if (typeof raw === "string") {
+    try {
+      data = JSON.parse(raw);
+    } catch (error) {
+      throw new ConfigError(`LABOPS_UI_USERS 不是合法 JSON：${error.message}`);
+    }
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new ConfigError("ui_users 必须是 {成员名: 令牌} 对象");
+  }
+  const users = {};
+  for (const [name, rawToken] of Object.entries(data)) {
+    if (!UI_USER_RE.test(name)) {
+      throw new ConfigError(`ui_users 成员名非法：${JSON.stringify(name)}`);
+    }
+    const token = typeof rawToken === "string" ? rawToken.trim() : "";
+    if (token.length < 32) {
+      throw new ConfigError(`ui_users[${name}] 令牌至少 32 字符`);
+    }
+    users[name] = token;
+  }
+  const seen = new Map();
+  for (const [name, token] of Object.entries(users)) {
+    if (seen.has(token)) {
+      throw new ConfigError(`ui_users 令牌重复：${seen.get(token)} / ${name}`);
+    }
+    seen.set(token, name);
+  }
+  return users;
+}
+
 export function defaultStateDir(env = process.env) {
   if (env.ProgramData) {
     return path.join(env.ProgramData, "lab", "labops");
@@ -105,6 +144,18 @@ export function loadConfig(env = process.env) {
   const model = modelRaw ? parseModelRef(modelRaw) : null;
   const reviewerUrl = String(get("LABOPS_REVIEWER_URL", "reviewer_url", "")).trim();
   const reviewerModel = String(get("LABOPS_REVIEWER_MODEL", "reviewer_model", "")).trim();
+  const uiToken = String(get("LABOPS_UI_TOKEN", "ui_token", "")).trim();
+  const uiUser = String(get("LABOPS_UI_USER", "ui_user", "admin")).trim() || "admin";
+  const uiUsers = parseUiUsers(get("LABOPS_UI_USERS", "ui_users", ""));
+  if (uiToken && uiToken.length < 32) {
+    throw new ConfigError("ui_token 至少 32 字符");
+  }
+  if (uiToken && uiUsers[uiUser]) {
+    throw new ConfigError(`ui_users 不能使用默认身份名 ${uiUser}`);
+  }
+  if (uiToken && uiToken.length >= 32 && Object.values(uiUsers).includes(uiToken)) {
+    throw new ConfigError("ui_users 令牌不能与 ui_token 重复");
+  }
 
   return {
     configPath,
@@ -127,7 +178,9 @@ export function loadConfig(env = process.env) {
     }),
     uiBind: String(get("LABOPS_UI_BIND", "ui_bind", "127.0.0.1")).trim() || "127.0.0.1",
     uiPort: parseInteger(get("LABOPS_UI_PORT", "ui_port", "8765"), "LABOPS_UI_PORT", { min: 1, max: 65535 }),
-    uiToken: String(get("LABOPS_UI_TOKEN", "ui_token", "")).trim(),
+    uiToken,
+    uiUser,
+    uiUsers,
     sessionTtlSec: parseInteger(
       get("LABOPS_UI_SESSION_TTL", "session_ttl", "28800"),
       "LABOPS_UI_SESSION_TTL",

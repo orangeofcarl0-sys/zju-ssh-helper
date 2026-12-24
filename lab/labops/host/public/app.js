@@ -11,6 +11,7 @@ const state = {
   snapshots: [],
   usage: null,
   csrf: "",
+  user: "",
   jobFilter: "all",
   jobQuery: "",
   decisionFilter: "all",
@@ -24,6 +25,7 @@ const els = {
   modeBadge: $("#mode-badge"),
   connection: $("#connection"),
   connectionText: $("#connection-text"),
+  userChip: $("#user-chip"),
   modelChip: $("#model-chip"),
   reviewerChip: $("#reviewer-chip"),
   themeToggle: $("#theme-toggle"),
@@ -185,9 +187,21 @@ function renderConnection() {
   }
 }
 
+function renderUser() {
+  els.userChip.textContent = state.user ? `@${state.user}` : "未登录";
+  els.userChip.title = `当前登录身份：${state.user || "未知"}（仅用于归属/审计）`;
+  if (els.requestUser && state.user) {
+    els.requestUser.value = state.user;
+  }
+}
+
 function renderStatus() {
   const data = state.status;
   if (!data) return;
+  if (data.user && data.user !== state.user) {
+    state.user = data.user;
+    renderUser();
+  }
   const controlled = data.mode === "controlled";
   els.modeBadge.textContent = controlled ? "CONTROLLED" : "SHADOW";
   els.modeBadge.classList.toggle("is-controlled", controlled);
@@ -197,8 +211,8 @@ function renderStatus() {
   els.reviewerChip.textContent = data.reviewer_configured ? "reviewer on" : "reviewer off";
   els.reviewerChip.classList.toggle("is-on", Boolean(data.reviewer_configured));
   els.reviewerChip.title = data.reviewer_configured
-    ? "reviewer 已配置：T1/T2 走第二意见"
-    : "reviewer 未配置：T1/T2 默认拒绝";
+    ? "reviewer 已配置：T2 走第二意见（T1 自动放行）"
+    : "reviewer 未配置：T2 默认拒绝（T1 自动放行）";
   els.footerUptime.textContent = `uptime ${formatDuration(data.uptime_sec)}`;
 }
 
@@ -602,6 +616,7 @@ function renderTasks() {
 }
 
 function renderAll() {
+  renderUser();
   renderStatus();
   renderKpis();
   renderUsage();
@@ -661,6 +676,8 @@ async function refreshTasks() {
 async function refreshSession() {
   const data = await getJson("/api/session");
   state.csrf = data.csrf || "";
+  state.user = data.user || "";
+  renderUser();
 }
 
 async function refreshEntries(reset) {
@@ -712,7 +729,7 @@ function buildRequest({ validate = true } = {}) {
   }
   const intent = els.requestIntent.value;
   const cwd = els.requestCwd.value.trim();
-  const user = els.requestUser.value.trim();
+  const user = state.user || els.requestUser.value.trim();
   const timeout = Number.parseInt(els.requestTimeout.value, 10);
   if (validate) {
     if (!command) throw new Error("命令展示串不能为空");
@@ -733,10 +750,10 @@ function openRequestDialog() {
   els.requestError.textContent = "";
   try {
     els.requestCwd.value = localStorage.getItem("labops-last-cwd") || "";
-    els.requestUser.value = localStorage.getItem("labops-last-user") || "";
   } catch {
     // localStorage can be unavailable; the form still works.
   }
+  els.requestUser.value = state.user || "";
   updateRequestPreview();
   if (!els.requestDialog.open) {
     els.requestDialog.showModal();
@@ -774,7 +791,6 @@ async function submitRequest(event) {
     }
     try {
       localStorage.setItem("labops-last-cwd", request.cwd || "");
-      localStorage.setItem("labops-last-user", request.user || "");
     } catch {
       // Ignore storage failures.
     }

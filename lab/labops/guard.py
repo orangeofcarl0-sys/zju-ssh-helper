@@ -1,4 +1,4 @@
-"""Deterministic command classifier for the labops shadow gate.
+"""Deterministic command classifier for the labops gate.
 
 A blacklist is an accident-reduction guardrail, not a security boundary: any
 allowed interpreter is a general-purpose execution primitive.  T3 is denied
@@ -7,10 +7,10 @@ classification hint for the reviewer.
 
 Tiers:
   T0 read-only, auto-allow
-  T1 workspace-scoped mutation, reviewer decides
+  T1 workspace-scoped mutation, auto-allow (snapshot-backed)
   T2 elevated/ambiguous, reviewer decides
   T3 destructive/system-level, hard deny
-  T4 untrusted code/installer, queue (sandbox-only once we have one)
+  T4 untrusted code/installer, queue (not run by the agent)
 """
 from __future__ import annotations
 

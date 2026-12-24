@@ -5,6 +5,8 @@
   "ui_bind": "127.0.0.1",
   "ui_port": 8765,
   "ui_token": "REPLACE_WITH_32_PLUS_CHAR_TOKEN",
+  "ui_user": "admin",
+  "ui_users": {},
   "labd_host": "127.0.0.1",
   "labd_port": 2222,
   "labd_user": "labops",

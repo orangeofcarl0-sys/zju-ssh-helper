@@ -1,8 +1,14 @@
 # labops 站侧可视化界面（内置 Pi Durable）— 方案调研
 
+> **定位说明（2026-12-24）**：本文是面板最初“只读 shadow”阶段的调研与取舍记录。
+> Stage D 已落地 token 登录、请求入队、受控执行与快照；下文的“shadow 阶段”
+> “第二阶段”“只读”“人工介入”等均为当时的阶段语境。当前项目语义（自由、自动、
+> 最少约束、最少人员介入）与边界见 [`README.md`](README.md) §0 与
+> [`TAKEOVER-PLAN.md`](TAKEOVER-PLAN.md)。
+>
 > 状态：方案已落地为 POC（`../host/`）。这里是调研与取舍记录；实现细节见
 > [`README.md`](README.md) 与 [`../host/NOTES.md`](../host/NOTES.md)。
-> 目标是工作站上的**只读**可视化端口：打开页面就能看到常驻 shadow Agent
+> 最初目标是工作站上的**只读**可视化端口：打开页面就能看到常驻 shadow Agent
 > 正在处理什么请求、gate 的 tier/decision、任务图和用量；不提供任何
 > "批准并执行"按钮。
 > 前置阅读：[`README.md`](README.md)（Pi Durable 宿主形态）。
@@ -111,17 +117,17 @@ GET /api/stream           SSE：转发 observeConversation/observeTaskGraph 的 
 
 ## 6. 安全清单（UI 专属）
 
-- [ ] 只读端点集合固定；无 steer/approve/写端点。
-- [ ] 进程以 `labops-shadow`（非管理员）运行；UI 不得请求提权。
-- [ ] 页面不渲染 provider 密钥、系统提示词原文；命令展示按 SYSTEM.md 脱敏。
-- [ ] **面板鉴权（P0 必做）**：mirrored 后 WSL 与 Windows loopback 共享，
-      任何能 SSH 进 WSL 的成员都能访问 `127.0.0.1:8765`；必须启用
-      `LABOPS_UI_TOKEN`/会话，只读视图也要登录。见
-      [`TAKEOVER-PLAN.md`](TAKEOVER-PLAN.md) §7.1。
-- [ ] 成员工作区路径属内部信息：第一阶段仅管理员可见；第二阶段按成员过滤。
-- [ ] 同源部署，无 CORS 放开；静态资源加基本 CSP（`default-src 'self'`）。
+- [x] 端点集合固定；无 steer/approve/直接执行端点；写端点仅登录/登出与请求入队。
+- [x] 进程以 `labops-shadow`（非管理员）运行；UI 不得请求提权。
+- [x] 页面不渲染 provider 密钥、系统提示词原文；命令展示按 SYSTEM.md 脱敏。
+- [x] **面板鉴权**：mirrored 后 WSL 与 Windows loopback 共享，
+      任何能 SSH 进 WSL 的成员都能访问 `127.0.0.1:8765`；已启用
+      `LABOPS_UI_TOKEN`/会话，只读视图也要登录。见 [`README.md`](README.md) §3/§5。
+- [x] 成员身份（只做归属/审计）已实现：`ui_users` 多令牌 → session 带 member，面板显示
+      `@member`，`request.user` 取登录身份；权限仍相同，面板对登录者显示全部作业/日志。
+- [x] 同源部署，无 CORS 放开；静态资源加基本 CSP（`default-src 'self'`）。
 - [ ] UI 自身的访问（谁在何时看了什么）写入审计 JSONL。
-- [ ] SSE 断线重连不做自动"补发历史命令"，防止把未脱敏内容刷进新上下文。
+- [x] SSE 断线重连不做自动"补发历史命令"，防止把未脱敏内容刷进新上下文。
 
 ## 7. 实现风险与待验证
 

@@ -7,7 +7,7 @@
 
 当前 enrollment / 轮换 / 吊销由管理员按
 [`../../../docs/MCP-ADMIN-RUNBOOK.md`](../../../docs/MCP-ADMIN-RUNBOOK.md) 手工执行；
-`lab-keyctl` 与自助入口仍是 P2 目标，见
+`lab-keyctl` 与自助入口尚未排期，见
 [`../../../docs/MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](../../../docs/MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)。
 
 放公钥时的命名建议：
