@@ -453,3 +453,15 @@ Key 由管理员在站机 setup 页面录入，落到 `%ProgramData%\lab\labops\
   ZJU VPN 凭据并在 ZJUConnect 里重连；这是外部网络依赖，不是 labops 启动失败。
 - `verify-labops-boot.ps1` 的完整任务/登录检查需要提升权限；重启后 WSL interop
   是标准令牌，需在站机桌面 UAC 确认后再跑一次。
+
+### H.1 网络恢复后复验（2026-12-24）
+
+- `ZJUVPN` 状态恢复为 `Connected`，Windows 直连
+  `https://opencode.ai/inference/go/openai/v1/models` 返回 200。
+- 通过 inbox 提交执行请求 `postboot-whoami-1798097974`（`intent=execute`，
+  `C:\Windows\System32\whoami.exe`，cwd 为测试 workspace）。
+- host 日志出现 `submitted`；labd 作业 `20261224-153939-00e2c613` 状态 `done`，
+  exit 0，日志输出 `cydlab\labrunner`。
+- 结论：整机重启 + 网络恢复后，面板 host → Pi Durable → gate → labd → executor
+  → OpenCode Go provider 全链路通过；`verify-labops-boot.ps1` 的 UAC 项仍需在
+  站机桌面确认后补跑。
