@@ -35,6 +35,10 @@
 
 ## 先看哪一页
 
+[课题组工作站接入与使用手册](docs/WORKSTATION-HANDBOOK.md) 从[申请个人 SSH 账号](docs/WORKSTATION-HANDBOOK.md#p1)和[获取 lab-mcp 安装包与配置](docs/WORKSTATION-HANDBOOK.md#p2)开始。组内包由管理员发放。自行下载请在[本项目最新发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的 Assets 中选择以 lab-mcp- 开头的 ZIP 和 SHA256SUMS.txt，另向管理员领取 config.local.json。
+
+[核对工作站地址](docs/WORKSTATION-HANDBOOK.md#p3)后，校外接入可选 [aTrust](docs/WORKSTATION-HANDBOOK.md#p4)、[ZJU Connect](docs/WORKSTATION-HANDBOOK.md#p5) 或 [ZJU SSH Helper](docs/WORKSTATION-HANDBOOK.md#p7)。接通后[登记公钥与安装](docs/WORKSTATION-HANDBOOK.md#p9)，核对[本组 lab 的六项环境变量](docs/WORKSTATION-HANDBOOK.md#p10)，在 [Codex](docs/WORKSTATION-HANDBOOK.md#p11) 或 [Antigravity](docs/WORKSTATION-HANDBOOK.md#p13) 中配置并[验证连接](docs/WORKSTATION-HANDBOOK.md#p15)。另附[账号申请文字和 Agent 对话](docs/AGENT-PROMPTS.txt)。
+
 | 你是 | 从这开始 |
 |---|---|
 | 组员，第一次接入 | [`docs/MCP-QUICKSTART.md`](docs/MCP-QUICKSTART.md) → [`docs/MCP-ONBOARDING-MANUAL.md`](docs/MCP-ONBOARDING-MANUAL.md) |
