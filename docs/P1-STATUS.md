@@ -2,7 +2,7 @@
 
 > **这是什么**：工作站编排层 P1 的**状态快照**与实测记录，不是长期操作手册。
 > 第 1–7 节保留 2026-12-02 的实测记录；§8 已按当前项目语义（自由、自动、最少约束
-> 与最少人员介入）和 labops Stage D / lab-enroll 现状重新复核（2026-12-29 增补自助开户状态）。
+> 与最少人员介入）和 labops Stage D / lab-enroll / lab-mail 现状重新复核（2026-12-29 增补自助开户与规则邮件桥状态）。
 > 长期事实见 [`../lab/README.md`](../lab/README.md)、[`../lab/deploy/README.md`](../lab/deploy/README.md)、
 > [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)；身份策略见
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)。
@@ -199,7 +199,9 @@ Windows:
 4. 自助 enrollment：2026-12-29 已实现 `lab/enroll` 一次性邀请自助开户（管理员签一次邀请码，
    系统自动建账户/写公钥/备工作区/发包并写 `known_hosts`；见 [`../lab/enroll/README.md`](../lab/enroll/README.md)）。
    原有管理员手工开户流程（`MCP-ADMIN-RUNBOOK.md` §2.1–§2.8）保留为兜底。更远的
-   `lab-keyctl` / `lab_key` MCP 工具仍未排期。
+   `lab-keyctl` / `lab_key` MCP 工具仍未排期。2026-12-29 另部署 `lab/mail` 规则邮件桥
+   （Agent Mail CLI + 私有白名单邀请/FAQ 自动回信 + 待办归档；见
+   [`../lab/mail/README.md`](../lab/mail/README.md)），名册与 FAQ 由站机 root-only 配置维护。
 
 ### 旧 P2 清单不再作为规划（按新语义收敛）
 

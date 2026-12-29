@@ -1,0 +1,28 @@
+{
+  "roster": [
+    {
+      "email": "<MEMBER_EMAIL>",
+      "name": "<MEMBER_NAME>",
+      "student_id": "<STUDENT_OR_STAFF_ID>",
+      "username": "",
+      "actions": ["invite_new", "faq"],
+      "enabled": true
+    },
+    {
+      "email": "<EXISTING_MEMBER_EMAIL>",
+      "name": "<MEMBER_NAME>",
+      "student_id": "<STUDENT_OR_STAFF_ID>",
+      "username": "<EXISTING_LINUX_USERNAME>",
+      "actions": ["invite_new_device", "faq"],
+      "enabled": true
+    }
+  ],
+  "faq": [
+    {
+      "id": "install-lab-mcp",
+      "all_of": ["lab-mcp", "安装"],
+      "answer": "请按工作站手册安装 lab-mcp；先核对组内配置，再运行安装器。",
+      "enabled": true
+    }
+  ]
+}

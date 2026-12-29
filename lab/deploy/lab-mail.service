@@ -1,0 +1,21 @@
+[Unit]
+Description=lab-mail rule-based mailbox bridge (Agent Mail CLI -> lab-enroll invites / FAQ / pending)
+After=network-online.target lab-enroll.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/lab/bin/lab-mail serve --config /etc/lab/mail.json
+Restart=always
+RestartSec=5
+User=root
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

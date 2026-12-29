@@ -57,6 +57,7 @@ jobs:
         run: |
           bash -n lab/deploy/install-wsl.sh
           bash -n lab/deploy/install-enroll.sh
+          bash -n lab/deploy/install-mail.sh
           bash lab/deploy/install-wsl.sh --dry-run --admin-user nobody \
             --lab-root /tmp/lab | sed -n '/^{/,/^}/p' > /tmp/labd.json
           python -c "import json;d=json.load(open('/tmp/labd.json'));assert d['python']['base'].startswith('D:'),d"

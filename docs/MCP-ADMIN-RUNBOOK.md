@@ -96,6 +96,20 @@
 > 以下 §2.1–§2.8 的手工流程保留为兜底：未部署 `lab-enroll`、成员缺 Python/OpenSSH，或需要
 > 人工处理（sudo 收窄、离职回收、异常账户）时使用。
 
+### 2.0.1 邮件自助入口（可选：lab-mail）
+
+部署 [`../lab/mail/README.md`](../lab/mail/README.md) 后，专用 Agent Mail 邮箱可按**私有
+白名单名册**处理两类低风险邮件：
+
+- 主题 `[lab-enroll] 新账号` 或 `[lab-enroll] 新增设备`，正文按行填写姓名、学号/工号、
+  期望用户名、设备名，匹配名册后生成一次性邀请并只回复原发件人；
+- 白名单内发件人的常见咨询：按 root-only FAQ 规则静态回复。
+
+其余邮件（未知发件人、格式不符、换/删密钥、权限/安装请求、附件、诱导性文本等）只写入
+`/var/lib/lab/mail/pending/` 待办，不执行邮件内容中的任何指令。策略与 OAuth 凭据只在站机
+root-only 路径；真实白名单/邮箱不进公开仓库。启用前先用 `lab-mail-pending` 对应的
+`lab-mail pending` 在 `observe` 模式观察，确认后再切 `active` 并打开 `auto_invite`/`faq`。
+
 ### 2.1 确认身份与命名
 
 - [ ] 确认对方姓名/学号/用途，登记管理员、日期、设备标签。

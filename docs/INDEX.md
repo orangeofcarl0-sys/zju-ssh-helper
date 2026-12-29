@@ -65,6 +65,7 @@
 |---|---|
 | 开户 / 发钥 / 回收 / 分发 | [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md)（§2.0 一次性邀请自助开户） |
 | 自助开户（一次性邀请码，lab-enroll） | [`../lab/enroll/README.md`](../lab/enroll/README.md) |
+| 站侧规则邮件桥（Agent Mail 邀请/FAQ/待办） | [`../lab/mail/README.md`](../lab/mail/README.md) |
 | 工作站侧安装与运维 | [`../lab/README.md`](../lab/README.md) |
 | 第二台工作站 / 重装 | [`../lab/deploy/README.md`](../lab/deploy/README.md) |
 | 身份与密钥的正式协定 | [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md) |
@@ -98,6 +99,7 @@
 | 身份/密钥/破窗策略 | [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md) |
 | 管理员开户/发钥/回收/分发 | [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md) |
 | 站侧架构与运行不变量 | [`../lab/README.md`](../lab/README.md) |
+| 站侧规则邮件桥（白名单/FAQ/安全边界） | [`../lab/mail/README.md`](../lab/mail/README.md) |
 | 站侧部署/第二台机器 | [`../lab/deploy/README.md`](../lab/deploy/README.md) |
 | 客户端发布流程 | [`../client/RELEASE.md`](../client/RELEASE.md) |
 | 私有真实值 | 私有 `zju-ssh-group` 的 `private.md` |

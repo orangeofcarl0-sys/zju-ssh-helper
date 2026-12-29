@@ -122,6 +122,23 @@ sudo systemctl restart labd labd-exec-tcp
 
 ---
 
+## 3.1 规则邮件桥（可选，lab-mail）
+
+在已部署 `lab-enroll` 的站机上，可再装 `lab-mail`（WSL systemd，root）让专用
+Agent Mail 邮箱按白名单名册自动回复开户/新设备邀请与 FAQ，其余邮件只归档待办：
+
+```bash
+sudo bash lab/deploy/install-mail.sh --dry-run --mailbox '<AGENT_MAILBOX_ADDRESS>'
+sudo bash lab/deploy/install-mail.sh --mailbox '<AGENT_MAILBOX_ADDRESS>'
+```
+
+安装后需要在站机 root 下完成一次 Linux `agently-cli` OAuth 授权，并编辑私有
+`/etc/lab/mail-policy.json`；先以 `observe` 观察 `pending/`，再切 `active`。细节与
+安全边界见 [`../mail/README.md`](../mail/README.md)。**不要使用 Windows 用户 `a` 的 CLI
+登录态**——WSL 其他用户可以经 Windows interop 复用它。
+
+---
+
 ## 4. 验收（必须全过）
 
 ### 4.1 从另一台机器 SSH
