@@ -198,8 +198,9 @@ ssh -p 2222 <LAB_USER>@<LAB_HOST> 'echo ok'
 ## 7. 已知不覆盖
 
 - `/etc/sudoers.d` 不碰；`harden-sudoers.sh` 单独评审、单独执行。
-- 成员开户没有脚本：按 [`../../docs/MCP-ADMIN-RUNBOOK.md`](../../docs/MCP-ADMIN-RUNBOOK.md)
-  手工执行。
+- 成员开户推荐用 `lab-enroll` 一次性邀请自助（`lab/deploy/install-enroll.sh`，见
+  [`../enroll/README.md`](../enroll/README.md)）；未部署或需人工处理时按
+  [`../../docs/MCP-ADMIN-RUNBOOK.md`](../../docs/MCP-ADMIN-RUNBOOK.md) 手工执行。
 - Anaconda / MATLAB / 显卡驱动需自行安装。
 - 防火墙来源收窄、RVPN/Tailscale 接入不在本页；见
   [`../../docs/NETWORK-ACCESS-RESEARCH.md`](../../docs/NETWORK-ACCESS-RESEARCH.md)。

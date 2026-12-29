@@ -58,6 +58,8 @@ ZCode/Claude/Codex                Windows
 | `bin/labd-exec-tcp` | Unix socket 桥/服务（`/run/labd-exec/exec.sock`） |
 | `bin/labctl` | 管理员/成员 CLI（status/run/job/usage/envs/submit/audit） |
 | `bin/labops-bridge` | WSL `labops` 身份的 SSH 强制命令桥（方法白名单） |
+| `bin/lab-enroll-admin` | 自助开户服务/管理员 CLI 入口（invite/list/revoke/status/serve） |
+| `enroll/` | 一次性邀请自助开户：HTTPS 登记服务 + 成员脚本 `lab_enroll.py`（见 `enroll/README.md`） |
 | `labops/` | 常驻运维 Agent：gate + Pi Durable 宿主 + 受控执行/快照（Stage D；见 `labops/README.md`） |
 | `windows/` | 执行器、安装器（含 `install-labops.ps1`、桌面快捷方式 `install-labops-shortcut.ps1` / `install-labops-config-shortcut.ps1`、手动快照恢复 `labops-snapshot.ps1`、重启验收 `verify-labops-boot.ps1`）、WSL 网络切换（`apply-wsl-mirrored.ps1`）、计划任务、防火墙守护、盘点 |
 | `deploy/` | WSL/Windows 部署脚本、systemd unit、`install-labops-identity.sh` |

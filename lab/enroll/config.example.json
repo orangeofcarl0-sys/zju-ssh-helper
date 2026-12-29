@@ -1,0 +1,21 @@
+{
+  "bind": "0.0.0.0",
+  "port": 8787,
+  "tls_cert": "/etc/lab/enroll/tls/cert.pem",
+  "tls_key": "/etc/lab/enroll/tls/key.pem",
+  "state_dir": "/var/lib/lab/enroll",
+  "package_path": "/opt/lab/enroll/group-0.6.1.zip",
+  "workspace_root_linux": "/mnt/d/lab-data",
+  "workspace_root_windows": "D:\\lab-data",
+  "home_root": "/home",
+  "member_group": "labmembers",
+  "deny_groups": ["sudo", "admin", "wheel", "labusers"],
+  "invite_ttl_hours": 72,
+  "max_body_bytes": 32768,
+  "max_failed_per_minute": 10,
+  "package_token_ttl_minutes": 15,
+  "lab_host": "192.0.2.10",
+  "ssh_port": 2222,
+  "host_public_key_path": "/etc/ssh/ssh_host_ed25519_key.pub",
+  "labctl_relpath": "Public/Tools/labctl.sh"
+}

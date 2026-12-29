@@ -61,6 +61,41 @@
 
 ## 2. 新成员开通（按顺序打勾）
 
+### 2.0 自助开户（推荐：lab-enroll 一次性邀请）
+
+站机部署 `lab-enroll`（[`../lab/enroll/README.md`](../lab/enroll/README.md)）后，成员可以凭
+**一次性邀请码**自助完成开户：管理员只签发邀请码，系统自动建账户、登记公钥、准备个人工作区、
+发放组内包与校验值，不设人工审批工单。
+
+1. 确认姓名/学号/用途，确定用户名 `<LAB_USER>`：已有账户则沿用（必须无 sudo）；不存在时由
+   系统创建并加入 `labmembers`（无 sudo）。
+2. 在站机 WSL 签发邀请，把输出私聊发给成员（邀请等价于一次性开户凭证，不要转发到群里）：
+
+   ```bash
+   sudo /opt/lab/bin/lab-enroll-admin invite \
+     --name '<姓名>' --student-id '<学号或工号>' --user '<LAB_USER>' --note '<用途>'
+   ```
+
+   输出包含邀请码、登记地址、TLS 证书指纹和可直接转发的 `lab_enroll.py` 命令。邀请默认
+   72 小时有效、只能使用一次，且只匹配这条邀请绑定的姓名与学号/工号。
+3. 成员运行 `lab_enroll.py` 后，系统自动完成 §2.2–§2.7 中的机械步骤：
+   - 创建/沿用 `<LAB_USER>`（无 sudo，`labmembers` 组）与其 home、`.ssh`；
+   - 复用或创建个人工作区 `<DATA_ROOT_WIN>\<用户名>`；
+   - 备份并写入 `authorized_keys`（`no-agent-forwarding,no-X11-forwarding`，600）；
+   - 返回用户名、工作区路径、工作站主机指纹；成员端自动下载并校验 `group-*.zip`、解压到
+     `lab-enroll-<用户名>/`、把已核对的主机公钥写入本机 `known_hosts`。
+4. 管理员用 `sudo /opt/lab/bin/lab-enroll-admin list` 查看登记结果（含设备名与公钥指纹），
+   把日期/成员/用户名/设备/指纹/用途补记到私有 `group/ops/LAB-WORKSTATION.md`，按 §9 抽验。
+5. 成员按 [`WORKSTATION-HANDBOOK.md`](WORKSTATION-HANDBOOK.md) 第 10–15 页运行
+   `install.ps1 -User <LAB_USER> -Test` 并配置 MCP 客户端；无需再回传两条验证输出。
+
+管理命令：`list` 查看邀请与成员，`revoke --id <ID>` / `revoke --code <邀请码>` 撤销未使用邀请，
+`status` 查看配置/证书指纹/安装包/主机公钥。登记记录在 `/var/lib/lab/enroll/enroll.sqlite3`，
+审计在 `/var/lib/lab/enroll/audit.jsonl`（不含邀请码）。
+
+> 以下 §2.1–§2.8 的手工流程保留为兜底：未部署 `lab-enroll`、成员缺 Python/OpenSSH，或需要
+> 人工处理（sudo 收窄、离职回收、异常账户）时使用。
+
 ### 2.1 确认身份与命名
 
 - [ ] 确认对方姓名/学号/用途，登记管理员、日期、设备标签。

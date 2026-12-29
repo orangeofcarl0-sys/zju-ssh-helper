@@ -1,0 +1,19 @@
+[Unit]
+Description=lab-enroll self-service enrollment (one-time invite -> account + SSH key + package)
+After=network.target local-fs.target ssh.service
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/opt/lab/bin/lab-enroll-admin serve --config /etc/lab/enroll.json
+Restart=always
+RestartSec=2
+User=root
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

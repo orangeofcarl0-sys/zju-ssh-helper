@@ -1,8 +1,8 @@
-# P1 状态快照（2026-12-02；2026-12-24 复核）
+# P1 状态快照（2026-12-02；2026-12-29 复核）
 
 > **这是什么**：工作站编排层 P1 的**状态快照**与实测记录，不是长期操作手册。
 > 第 1–7 节保留 2026-12-02 的实测记录；§8 已按当前项目语义（自由、自动、最少约束
-> 与最少人员介入）和 labops Stage D 现状重新复核。
+> 与最少人员介入）和 labops Stage D / lab-enroll 现状重新复核（2026-12-29 增补自助开户状态）。
 > 长期事实见 [`../lab/README.md`](../lab/README.md)、[`../lab/deploy/README.md`](../lab/deploy/README.md)、
 > [`MCP-MEMBER-GUIDE.md`](MCP-MEMBER-GUIDE.md)；身份策略见
 > [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md)。
@@ -185,7 +185,7 @@ Windows:
 
 ---
 
-## 8. 仍未做（2026-12-24 复核）
+## 8. 仍未做（2026-12-29 复核）
 
 ### 保留为运维待办
 
@@ -196,8 +196,10 @@ Windows:
 
 3. MATLAB 独立 typed runner：`labctl run matlab` 的 legacy worker 已可用，许可证又绑定
    管理员交互账户；只有换成网络/并发许可证或 legacy worker 不够用时再评估。
-4. 自助 enrollment（`lab-keyctl` / `lab_key`）：当前管理员开户/发钥流程可用；只有成员规模
-   扩大或管理员长期不可用时才需要。
+4. 自助 enrollment：2026-12-29 已实现 `lab/enroll` 一次性邀请自助开户（管理员签一次邀请码，
+   系统自动建账户/写公钥/备工作区/发包并写 `known_hosts`；见 [`../lab/enroll/README.md`](../lab/enroll/README.md)）。
+   原有管理员手工开户流程（`MCP-ADMIN-RUNBOOK.md` §2.1–§2.8）保留为兜底。更远的
+   `lab-keyctl` / `lab_key` MCP 工具仍未排期。
 
 ### 旧 P2 清单不再作为规划（按新语义收敛）
 
