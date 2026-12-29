@@ -4,7 +4,7 @@
 
 获取 lab-mcp 请看手册第 2 页。管理员已提供含配置的组内包时，跳过公开包下载和对应的解压指令。
 公开包下载入口 https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest
-在 Assets 中选择 lab-mcp- 开头的 ZIP 和 SHA256SUMS.txt，另向管理员领取 config.local.json。
+在 Assets 中选一个 ZIP，另下载同页的 SHA256SUMS.txt。只装 MCP 选 lab-mcp- 开头的独立包，需要手册和助手可选 zju-ssh-helper-v 开头的完整包。两种公开包都要向管理员另领 config.local.json。
 
 第 3 页可检查连接。完成公钥登记和指纹核实后，再发送第 9 页的安装要求。使用 Antigravity 合并配置时，先粘贴从设置页复制的路径。
 
@@ -19,7 +19,7 @@
 第 2 页　获取 lab-mcp 安装包与组内配置
 
 【发给 Agent】方式二　从本项目最新发布页下载
-请按 SHA256SUMS.txt 同名记录核对 lab-mcp 压缩包，若不一致请停止。校验通过后解压，在 lab-mcp 同级新建 group 目录并放入 config.local.json。不要覆盖已有文件，也不要展示配置内容或提前运行安装脚本。
+请按 SHA256SUMS.txt 同名记录校验 ZIP，缺同名记录或不符即停止。通过后解压到新目录，找到含 install.ps1 的 lab-mcp，在其同级新建 group 并复制 config.local.json 进去，告诉我应打开哪个上级文件夹。不覆盖文件，不显示配置内容，不运行脚本。
 
 
 ──────────────────────────────

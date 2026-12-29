@@ -2,7 +2,7 @@
 
 # 课题组工作站接入与使用手册
 
-> 工作站实际地址请从管理员发放的组内包获取。  [获取 lab-mcp](#p2)　·　[地址与接入选择](#p3)　·　[aTrust](#p4)　·　[ZJU Connect](#p5)　·　[ZJU SSH Helper](#p7)　·　[公钥与安装](#p9)　·　[六项参数](#p10)　·　[Codex 设置](#p11)　·　[Antigravity 设置](#p13)　·　[确认接通](#p15)　·　[常见问题](#p16)
+> 工作站实际地址见管理员提供的组内配置文件。  [获取 lab-mcp](#p2)　·　[地址与接入选择](#p3)　·　[aTrust](#p4)　·　[ZJU Connect](#p5)　·　[ZJU SSH Helper](#p7)　·　[公钥与安装](#p9)　·　[六项参数](#p10)　·　[Codex 设置](#p11)　·　[Antigravity 设置](#p13)　·　[确认接通](#p15)　·　[常见问题](#p16)
 
 首次使用，请通过课题组内部渠道联系工作站管理员，申请个人 SSH 账号。管理员会在工作站的 Linux 环境（WSL）里分配用户名。校园上网账号、电脑登录名、Codex 或 Google 账号都不能代替。
 
@@ -22,6 +22,7 @@
 | 组内包和校验值，或组内配置 | 领取与下载见[第 2 页](#p2)。自行下载 lab-mcp 时，请管理员私发 config.local.json |
 | 个人工作区路径 | 确认工作站上的 Windows 目录及读写权限 |
 | 公钥登记确认与主机指纹 | 发出公钥后等管理员确认登记，首次连接前再通过电话或当面核实主机指纹 |
+| 一次性邀请（管理员私发时） | 按邀请消息里的命令运行 `lab_enroll.py`：自动建账户、登记公钥、下载并校验组内包、写入 `known_hosts`，完成后从[第 9 页](#p9)第三步继续 |
 
 ### 安装包与后续步骤
 
@@ -35,33 +36,33 @@
 
 ## 02　获取 lab-mcp 安装包与组内配置
 
-Codex 或 Antigravity 启动本机的 lab-mcp，用个人 SSH 账号连接工作站。安装包可向管理员领取，也可从 GitHub 下载。
+Codex 和 Antigravity 都通过本机 lab-mcp 连接工作站，下面两种方式任选其一。
 
 ### 方式一　向工作站管理员领取组内包
 
-按[第 1 页](#p1)申请时一并领取以 group- 开头的 ZIP 包和校验值。包内含工具和真实配置，无需再下载。请 Agent 核对管理员提供的校验值，确认相符后解压。
+按[第 1 页](#p1)申请时领取 group- 开头的 ZIP 包和校验值。包内已含工具和组内配置，请 Agent 核验后解压，直接看[第 3 页](#p3)。
 
 ### 方式二　从本项目最新发布页下载
 
 [github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)
 
-该链接始终指向最新版。展开 Assets，下载以 lab-mcp- 开头的 ZIP 和 SHA256SUMS.txt。下图中的 lab-mcp-0.6.1.zip 仅作版本示例，按前缀选取。
+展开 Assets，只装 MCP 选 lab-mcp- 开头的 ZIP，需要手册、对话示例或助手选 zju-ssh-helper-v 开头的完整包。两包任选其一，另下载同页的 SHA256SUMS.txt。
 
-![图 1　本项目发布页的文件列表。图中前两项为 MCP 安装包和校验文件，第五项为 Windows 版 SSH 助手。](images/handbook/releaseassets.png)
+![图 1　本项目发布页的下载列表。lab-mcp-0.6.1.zip 为独立包示例，版本更新后按前缀选择。](images/handbook/releaseassets.png)
 
-*图 1　[本项目发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的文件列表。图中前两项为 MCP 安装包和校验文件，第五项为 Windows 版 SSH 助手。*
+*图 1　[本项目发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的下载列表。lab-mcp-0.6.1.zip 为独立包示例，版本更新后按前缀选择。*
 
-请管理员私发 config.local.json，与下载的两个文件放在本地同一目录。用 Agent 打开该目录，发送以下指令。
+下载包无组内配置，请管理员私发 config.local.json。把它与 ZIP、校验文件放在同一目录，用 Agent 打开后发送下文。
 
 > **发给 Agent**
 >
-> 请按 SHA256SUMS.txt 同名记录核对 lab-mcp 压缩包，若不一致请停止。校验通过后解压，在 lab-mcp 同级新建 group 目录并放入 config.local.json。不要覆盖已有文件，也不要展示配置内容或提前运行安装脚本。
+> 请按 SHA256SUMS.txt 同名记录校验 ZIP，缺同名记录或不符即停止。通过后解压到新目录，找到含 install.ps1 的 lab-mcp，在其同级新建 group 并复制 config.local.json 进去，告诉我应打开哪个上级文件夹。不覆盖文件，不显示配置内容，不运行脚本。
 
-### 解压后检查文件位置
+### 解压后核对目录
 
-安装前核对两文件夹路径，lab-mcp 内含安装脚本 install.ps1 与工具 lab_mcp.py，同级 group 内含 config.local.json。按[第 3 页](#p3)核对地址，连通后按[第 9 页](#p9)安装。
+打开 Agent 指明的文件夹，确认 lab-mcp 与 group 同级，组内配置在 `group\config.local.json`，勿放入 `group.example`。完整包 docs 内有 `WORKSTATION-HANDBOOK.md` 和 [AGENT-PROMPTS.txt](AGENT-PROMPTS.txt)。
 
-> **选包提示**　Windows SSH 助手用于校外接入（见[第 7 页](#p7)），不能代替 lab-mcp 工具，也不要选 Source code。
+> **选包提示**　Windows 助手用于校外接入（[第 7 页](#p7)），单独下载不含 lab-mcp。请勿选 Source code。
 
 [返回首页](#p1)
 
@@ -202,7 +203,7 @@ Codex 或 Antigravity 启动本机的 lab-mcp，用个人 SSH 账号连接工作
 
 ### 下载并打开助手
 
-打开[本项目发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)，在 Assets 中下载以 zju-ssh-v 开头、-windows.zip 结尾的 Windows 版。助手与[第 2 页](#p2)的 lab-mcp 分开提供，单独解压后双击 Start-GUI.bat，点击左侧“设置”。
+已解压完整包可直接打开其中的 client 文件夹，或从[本项目发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的 Assets 下载 zju-ssh-v 开头、-windows.zip 结尾的助手包并解压。双击 Start-GUI.bat，点击左侧“设置”。
 
 ![图 7　ZJU SSH 助手设置。已展开“高级”，SSH 端口改为 2222，个人信息留空。](images/handbook/helperform.png)
 

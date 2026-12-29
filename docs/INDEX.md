@@ -35,7 +35,7 @@
 
 ### 我是组员，第一次接入
 
-[课题组工作站接入与使用手册](WORKSTATION-HANDBOOK.md) 从[申请个人 SSH 账号](WORKSTATION-HANDBOOK.md#p1)和[获取 lab-mcp 安装包与配置](WORKSTATION-HANDBOOK.md#p2)开始。组内包由管理员发放。自行下载请在[本项目最新发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的 Assets 中选择以 lab-mcp- 开头的 ZIP 和 SHA256SUMS.txt，另向管理员领取 config.local.json。
+[课题组工作站接入与使用手册](WORKSTATION-HANDBOOK.md) 从[申请个人 SSH 账号](WORKSTATION-HANDBOOK.md#p1)和[获取 lab-mcp 安装包与配置](WORKSTATION-HANDBOOK.md#p2)开始。组内包由管理员发放。自行下载时，在[本项目最新发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的 Assets 中选一个 ZIP，另下载同页的 `SHA256SUMS.txt`。只安装 MCP 选 `lab-mcp-` 开头的独立包，需要图文手册、对话示例和 SSH 助手选 `zju-ssh-helper-v` 开头的完整包。两种公开包都需向管理员另领 `config.local.json`。
 
 [核对工作站地址](WORKSTATION-HANDBOOK.md#p3)后，校外接入可选 [aTrust](WORKSTATION-HANDBOOK.md#p4)、[ZJU Connect](WORKSTATION-HANDBOOK.md#p5) 或 [ZJU SSH Helper](WORKSTATION-HANDBOOK.md#p7)。接通后[登记公钥与安装](WORKSTATION-HANDBOOK.md#p9)，核对[本组 lab 的六项环境变量](WORKSTATION-HANDBOOK.md#p10)，在 [Codex](WORKSTATION-HANDBOOK.md#p11) 或 [Antigravity](WORKSTATION-HANDBOOK.md#p13) 中配置并[验证连接](WORKSTATION-HANDBOOK.md#p15)。另附[账号申请文字和 Agent 对话](AGENT-PROMPTS.txt)。
 
@@ -63,7 +63,8 @@
 
 | 场景 | 文档 |
 |---|---|
-| 开户 / 发钥 / 回收 / 分发 | [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md) |
+| 开户 / 发钥 / 回收 / 分发 | [`MCP-ADMIN-RUNBOOK.md`](MCP-ADMIN-RUNBOOK.md)（§2.0 一次性邀请自助开户） |
+| 自助开户（一次性邀请码，lab-enroll） | [`../lab/enroll/README.md`](../lab/enroll/README.md) |
 | 工作站侧安装与运维 | [`../lab/README.md`](../lab/README.md) |
 | 第二台工作站 / 重装 | [`../lab/deploy/README.md`](../lab/deploy/README.md) |
 | 身份与密钥的正式协定 | [`MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md`](MCP-IDENTITY-AND-RECOVERY-AGREEMENT.md) |
