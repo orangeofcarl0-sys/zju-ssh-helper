@@ -1,5 +1,7 @@
 # 组员接入手册：从零到第一次远程作业
 
+> **当前开户流程**　账号申请与开通以邮件自助流程为准：先请管理员登记发件邮箱，再发送 `[lab-enroll] 新账号`（或 `[lab-enroll] 新增设备`）邮件，按一次性邀请回信运行 `lab_enroll.py`。完整步骤和实机截图见 [`WORKSTATION-HANDBOOK.md` 第 17 页](WORKSTATION-HANDBOOK.md#p17)。本文后续的客户端安装、配置和验证步骤仍适用；其中旧的人工生成密钥、提交公钥和手工领取组内包的步骤已由登记脚本自动完成。
+>
 > **受众**：第一次接触工作站的同学。
 > **目标**：30 分钟内让 agent（Codex / ZCode / Claude Code）看到工作站状态，并提交一个真实作业。
 > **前置**：你已经拿到个人 Linux 账户（不是共享账户，也不是管理员账户）。
@@ -138,8 +140,8 @@ Test-NetConnection <LAB_HOST> -Port 2222 -InformationLevel Quiet
 用途：<用途，可省略>
 ```
 
-站侧核对名册与模板后会自动回信一次性邀请；收到后按回信里的命令运行 `lab_enroll.py`
-完成建号与发包，再按[第 9 页第三步](WORKSTATION-HANDBOOK.md#p9)继续。已有账号新增设备时主题用
+站侧核对名册与模板后会自动回复一次性邀请；收到后按回信里的命令运行 `lab_enroll.py`
+完成建号、登记公钥、准备个人工作区并获取组内包，再按[第 9 页第三步](WORKSTATION-HANDBOOK.md#p9)继续。已有账号新增设备时主题用
 `[lab-enroll] 新增设备`。未列入名册或格式不符的邮件只进入待办，不会自动开通。
 完整步骤与实机截图见 [`WORKSTATION-HANDBOOK.md` 第 17 页](WORKSTATION-HANDBOOK.md#p17)。
 

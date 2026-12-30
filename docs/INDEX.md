@@ -36,9 +36,9 @@
 
 ### 我是组员，第一次接入
 
-[课题组工作站接入与使用手册](WORKSTATION-HANDBOOK.md) 从[申请个人 SSH 账号](WORKSTATION-HANDBOOK.md#p1)和[获取 lab-mcp 安装包与配置](WORKSTATION-HANDBOOK.md#p2)开始；若管理员已将你的邮箱加入自助名册，可看[第 17 页邮件自助申请与开通演示](WORKSTATION-HANDBOOK.md#p17)（含实机截图）。组内包由管理员发放。自行下载时，在[本项目最新发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的 Assets 中选一个 ZIP，另下载同页的 `SHA256SUMS.txt`。只安装 MCP 选 `lab-mcp-` 开头的独立包，需要图文手册、对话示例和 SSH 助手选 `zju-ssh-helper-v` 开头的完整包。两种公开包都需向管理员另领 `config.local.json`。
+[课题组工作站接入与使用手册](WORKSTATION-HANDBOOK.md) 从[邮件申请个人 SSH 账号](WORKSTATION-HANDBOOK.md#p1)和[获取 lab-mcp 安装包与配置](WORKSTATION-HANDBOOK.md#p2)开始。先请管理员把你的发件邮箱加入自助申请名册，再用该邮箱向工作站邮箱发送 `[lab-enroll] 新账号` 申请邮件；一次性邀请回信中的登记脚本会自动建号、登记公钥、准备个人工作区并下载校验解压组内包。完整步骤与实机截图见[第 17 页邮件自助申请与开通演示](WORKSTATION-HANDBOOK.md#p17)。需要单独更新 lab-mcp 时，在[本项目最新发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的 Assets 中选一个 ZIP，另下载同页的 `SHA256SUMS.txt`；只安装 MCP 选 `lab-mcp-` 开头的独立包，需要图文手册、对话示例和 SSH 助手选 `zju-ssh-helper-v` 开头的完整包，沿用登记脚本生成的 `group/config.local.json`。
 
-[核对工作站地址](WORKSTATION-HANDBOOK.md#p3)后，校外接入可选 [aTrust](WORKSTATION-HANDBOOK.md#p4)、[ZJU Connect](WORKSTATION-HANDBOOK.md#p5) 或 [ZJU SSH Helper](WORKSTATION-HANDBOOK.md#p7)。接通后[登记公钥与安装](WORKSTATION-HANDBOOK.md#p9)，核对[本组 lab 的六项环境变量](WORKSTATION-HANDBOOK.md#p10)，在 [Codex](WORKSTATION-HANDBOOK.md#p11) 或 [Antigravity](WORKSTATION-HANDBOOK.md#p13) 中配置并[验证连接](WORKSTATION-HANDBOOK.md#p15)。另附[账号申请文字和 Agent 对话](AGENT-PROMPTS.txt)。
+[核对工作站地址](WORKSTATION-HANDBOOK.md#p3)后，校外接入可选 [aTrust](WORKSTATION-HANDBOOK.md#p4)、[ZJU Connect](WORKSTATION-HANDBOOK.md#p5) 或 [ZJU SSH Helper](WORKSTATION-HANDBOOK.md#p7)。接通后按[一次性邀请登记并安装](WORKSTATION-HANDBOOK.md#p9)运行登记脚本，核对[本组 lab 的六项环境变量](WORKSTATION-HANDBOOK.md#p10)，在 [Codex](WORKSTATION-HANDBOOK.md#p11) 或 [Antigravity](WORKSTATION-HANDBOOK.md#p13) 中配置并[验证连接](WORKSTATION-HANDBOOK.md#p15)。另附[邮件申请模板和 Agent 对话](AGENT-PROMPTS.txt)。
 
 | 顺序 | 文档 | 时间 | 说明 |
 |---|---|---|---|
