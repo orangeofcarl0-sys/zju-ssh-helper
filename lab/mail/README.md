@@ -132,7 +132,9 @@ sudo env HOME=/var/lib/lab/mail AGENTLY_CLI_CONFIG_DIR=/var/lib/lab/mail/agent \
 - 邀请创建成功但回信失败：保存已生成的正文在状态库（0600）中重试同一封回复，不重复建邀请；
   重试次数耗尽后转 `pending/` 并把 `invite_id` 留给管理员撤销；
 - 平台自身/自动发件人（`agent.qq.com`、本邮箱、`noreply` 等）直接标记 ignored，不读取正文；
-- 授权失效（CLI exit 3）会记录错误并退避；修复授权后重启服务。
+- 服务每 30 分钟自动执行 `agently-cli auth refresh` 续期（访问令牌约 1 小时有效）；
+  轮询遇到授权失效（CLI exit 3）时也会立即尝试刷新并重试一次。若刷新令牌本身失效（如被吊销），
+  日志会记录并退避，此时由管理员重新完成 root OAuth 登录后重启服务。
 
 ## 审计与待办
 

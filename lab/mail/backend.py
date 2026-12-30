@@ -150,6 +150,10 @@ class AgentMailCLI:
             raise BackendError("非法邮件 ID")
         return value
 
+    def refresh_auth(self) -> Dict[str, Any]:
+        """Refresh the OAuth access token using the root-only refresh token."""
+        return self._run(["auth", "refresh"], timeout=min(30, self.cfg.cli_timeout_seconds))
+
     def list_inbox(self, limit: int) -> List[Dict[str, Any]]:
         data = self._run(["message", "+list", "--dir", "inbox", "--limit", str(int(limit))])
         rows = data.get("data")

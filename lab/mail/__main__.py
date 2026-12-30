@@ -17,6 +17,25 @@ from .state import Audit, StateStore, prepare_dirs
 
 LOG = logging.getLogger("lab-mail")
 
+# Agent Mail access tokens live about one hour; refresh well before expiry.
+AUTH_REFRESH_INTERVAL_SECONDS = 1800
+AUTH_REFRESH_RETRY_SECONDS = 60
+
+
+def _log_cycle_result(result: Dict[str, int]) -> None:
+    if any(result.values()):
+        LOG.info("cycle result=%s", json.dumps(result))
+
+
+def _refresh_mail_auth(backend: AgentMailCLI) -> bool:
+    try:
+        backend.refresh_auth()
+    except BackendError as exc:
+        LOG.warning("mail authorization refresh failed: %s", exc)
+        return False
+    LOG.info("mail authorization refreshed")
+    return True
+
 
 def _build(cfg, *, need_backend: bool = True):
     policy = load_policy(cfg.policy_path)
@@ -47,16 +66,33 @@ def cmd_serve(args) -> int:
         cfg.faq,
         cfg.poll_interval_seconds,
     )
+    next_refresh = time.monotonic()
     try:
         while True:
+            if time.monotonic() >= next_refresh:
+                if _refresh_mail_auth(backend):
+                    next_refresh = time.monotonic() + AUTH_REFRESH_INTERVAL_SECONDS
+                else:
+                    next_refresh = time.monotonic() + AUTH_REFRESH_RETRY_SECONDS
             try:
                 result = processor.run_cycle()
-                if any(result.values()):
-                    LOG.info("cycle result=%s", json.dumps(result))
+                _log_cycle_result(result)
             except BackendError as exc:
                 LOG.error("mail backend error: %s", exc)
                 if exc.auth_failed:
-                    LOG.error("mail authorization invalid; fix Agent Mail OAuth and restart")
+                    if _refresh_mail_auth(backend):
+                        next_refresh = time.monotonic() + AUTH_REFRESH_INTERVAL_SECONDS
+                        try:
+                            result = processor.run_cycle()
+                            _log_cycle_result(result)
+                            time.sleep(cfg.poll_interval_seconds)
+                            continue
+                        except Exception:
+                            LOG.exception("mail cycle failed after authorization refresh")
+                    else:
+                        LOG.error(
+                            "mail authorization refresh failed; re-run root OAuth login if this persists"
+                        )
                     time.sleep(min(300, cfg.poll_interval_seconds * 5))
                 else:
                     time.sleep(cfg.poll_interval_seconds)

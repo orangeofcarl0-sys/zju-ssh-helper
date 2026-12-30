@@ -448,6 +448,21 @@ class BackendTests(unittest.TestCase):
             with self.assertRaises(BackendError):
                 backend.send_reply("bad id", "body")
 
+    def test_backend_refresh_auth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self._cfg(tmp)
+            Path(cfg.cli_bin).write_text("#!/bin/sh\n", encoding="utf-8")
+            calls = []
+
+            def runner(argv, cwd=None, env=None, timeout=0):
+                calls.append(list(argv))
+                return self.Proc(0, json.dumps({"ok": True, "data": {"status": "refreshed"}}))
+
+            backend = AgentMailCLI(cfg, runner=runner)
+            data = backend.refresh_auth()
+            self.assertEqual(data["status"], "refreshed")
+            self.assertEqual(calls[0][1:], ["auth", "refresh"])
+
     def test_enroll_admin_cli_wrapper(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = self._cfg(tmp)
