@@ -16,6 +16,7 @@
 | `<LAB_WORKSPACE>` | 成员个人工作区（工作站 Windows 路径，如 `<DATA_ROOT_WIN>\<LAB_USER>`） |
 | `<ADMIN_USER>` | 管理员的 Linux/Windows 账户 |
 | `<HOST_FINGERPRINT>` | SSH 主机 ed25519 指纹 |
+| `<工作站邮箱>` / `<AGENT_MAILBOX_ADDRESS>` | 站侧 Agent Mail 邮箱地址 |
 | `<DATA_ROOT>` / `<DATA_ROOT_WIN>` | 共享数据根（WSL / Windows 视角） |
 | `<PYTHON_BASE>` | 公共 Python 解释器 |
 | `<CONDA_ENVS>` | conda 环境目录 |
@@ -35,7 +36,7 @@
 
 ### 我是组员，第一次接入
 
-[课题组工作站接入与使用手册](WORKSTATION-HANDBOOK.md) 从[申请个人 SSH 账号](WORKSTATION-HANDBOOK.md#p1)和[获取 lab-mcp 安装包与配置](WORKSTATION-HANDBOOK.md#p2)开始。组内包由管理员发放。自行下载时，在[本项目最新发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的 Assets 中选一个 ZIP，另下载同页的 `SHA256SUMS.txt`。只安装 MCP 选 `lab-mcp-` 开头的独立包，需要图文手册、对话示例和 SSH 助手选 `zju-ssh-helper-v` 开头的完整包。两种公开包都需向管理员另领 `config.local.json`。
+[课题组工作站接入与使用手册](WORKSTATION-HANDBOOK.md) 从[申请个人 SSH 账号](WORKSTATION-HANDBOOK.md#p1)和[获取 lab-mcp 安装包与配置](WORKSTATION-HANDBOOK.md#p2)开始；若管理员已将你的邮箱加入自助名册，可看[第 17 页邮件自助申请与开通演示](WORKSTATION-HANDBOOK.md#p17)（含实机截图）。组内包由管理员发放。自行下载时，在[本项目最新发布页](https://github.com/orangeofcarl0-sys/zju-ssh-helper/releases/latest)的 Assets 中选一个 ZIP，另下载同页的 `SHA256SUMS.txt`。只安装 MCP 选 `lab-mcp-` 开头的独立包，需要图文手册、对话示例和 SSH 助手选 `zju-ssh-helper-v` 开头的完整包。两种公开包都需向管理员另领 `config.local.json`。
 
 [核对工作站地址](WORKSTATION-HANDBOOK.md#p3)后，校外接入可选 [aTrust](WORKSTATION-HANDBOOK.md#p4)、[ZJU Connect](WORKSTATION-HANDBOOK.md#p5) 或 [ZJU SSH Helper](WORKSTATION-HANDBOOK.md#p7)。接通后[登记公钥与安装](WORKSTATION-HANDBOOK.md#p9)，核对[本组 lab 的六项环境变量](WORKSTATION-HANDBOOK.md#p10)，在 [Codex](WORKSTATION-HANDBOOK.md#p11) 或 [Antigravity](WORKSTATION-HANDBOOK.md#p13) 中配置并[验证连接](WORKSTATION-HANDBOOK.md#p15)。另附[账号申请文字和 Agent 对话](AGENT-PROMPTS.txt)。
 

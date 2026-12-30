@@ -10,6 +10,8 @@
 它不直接改 `authorized_keys`、不创建账户、不操作 sudo/sudoers、不执行任意命令。
 账号创建与公钥登记仍由 `lab-enroll` 完成。
 
+步骤演示与实机截图见 [`docs/WORKSTATION-HANDBOOK.md` §17](../../docs/WORKSTATION-HANDBOOK.md#p17)。
+
 ## 安全不变量
 
 1. **凭据只归 root**：OAuth 凭据（加密文件 keychain）保存在 `state_dir` 下的

@@ -109,6 +109,8 @@
 `/var/lib/lab/mail/pending/` 待办，不执行邮件内容中的任何指令。策略与 OAuth 凭据只在站机
 root-only 路径；真实白名单/邮箱不进公开仓库。启用前先用 `lab-mail-pending` 对应的
 `lab-mail pending` 在 `observe` 模式观察，确认后再切 `active` 并打开 `auto_invite`/`faq`。
+完整步骤演示与脱敏实机截图见 [`WORKSTATION-HANDBOOK.md`](WORKSTATION-HANDBOOK.md) 第 17 页；
+演示或测试用的临时名册条目、演示账户与工作区在测试后要删除，名册恢复后重启 `lab-mail`。
 
 ### 2.1 确认身份与命名
 
